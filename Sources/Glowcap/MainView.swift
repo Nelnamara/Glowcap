@@ -25,7 +25,7 @@ struct MainView: View {
         .foregroundStyle(Color.ink)
         .tint(.ink)
         .sheet(isPresented: Binding(get: { model.firmwareOpen }, set: { model.firmwareOpen = $0 })) { FirmwareSheet() }
-        .alert("PaintDeck", isPresented: Binding(get: { model.message != nil }, set: { if !$0 { model.message = nil } })) {
+        .alert("Glowcap", isPresented: Binding(get: { model.message != nil }, set: { if !$0 { model.message = nil } })) {
             Button("OK") {}
         } message: { Text(model.message ?? "") }
     }
@@ -216,11 +216,11 @@ private struct BoardPanel: View {
                 if model.wheelAlsoScrolls {
                     Button { model.stopScrolling() } label: { Label("Wheel also scrolls. Fix…", systemImage: "exclamationmark.triangle.fill") }
                         .buttonStyle(.plain).font(.system(size: 12, weight: .semibold)).foregroundStyle(.orange)
-                        .help("In custom mode the keyboard scrolls the window too. To block that, add PaintDeck under Privacy & Security, \(WheelFilter.setting).")
+                        .help("In custom mode the keyboard scrolls the window too. To block that, add Glowcap under Privacy & Security, \(WheelFilter.setting).")
                 }
             }
             Flow {
-                Button("My colors") { model.choose(.myColors) }.buttonStyle(Chip(on: model.profile.lighting == .myColors)).help("Shows while PaintDeck is running")
+                Button("My colors") { model.choose(.myColors) }.buttonStyle(Chip(on: model.profile.lighting == .myColors)).help("Shows while Glowcap is running")
                 ForEach(Effect.shown, id: \.self) { e in Button(e.title) { model.choose(.effect(e)) }.buttonStyle(Chip(on: model.profile.lighting == .effect(e))) }
             }
             BrightnessSlider()

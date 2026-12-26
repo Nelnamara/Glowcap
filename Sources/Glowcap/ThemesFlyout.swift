@@ -26,7 +26,7 @@ struct ThemesFlyout: View {
                 Button("Import…") { model.importThemes() }.buttonStyle(Chip())
                 Button("Export all…") { model.export(themes: themes, named: "Keyboard themes") }.buttonStyle(Chip()).disabled(themes.isEmpty)
                 if !model.library.missingStarters.isEmpty {
-                    Button("Add ready-made") { model.addStarters() }.buttonStyle(Chip()).help("Puts back the themes PaintDeck comes with that you deleted")
+                    Button("Add ready-made") { model.addStarters() }.buttonStyle(Chip()).help("Puts back the themes Glowcap comes with that you deleted")
                 }
             }
             MotionPicker()

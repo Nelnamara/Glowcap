@@ -1,7 +1,7 @@
 import Foundation
 import KeyboardKit
 
-/// The themes PaintDeck comes with. They go into the library once, and are ordinary themes from then on.
+/// The themes Glowcap comes with. They go into the library once, and are ordinary themes from then on.
 enum Starters {
     private static let modifiers: Set<String> = ["Esc", "Tab", "Caps", "LShift", "RShift", "LCtrl", "RCtrl", "Win", "LAlt", "RAlt", "Fn", "Back", "Enter", "NumEnter", "Ins", "Del", "PgUp", "PgDn", "button"]
     private static let moves: Set<String> = ["W", "A", "S", "D", "Up", "Down", "Left", "Right"]
@@ -21,7 +21,19 @@ enum Starters {
     private static func across(_ k: PhysicalKey) -> Double { (k.x - 13) / 350 }
     private static func down(_ k: PhysicalKey) -> Double { (k.y - 13) / 104 }
 
+    /// The owner's Moonglade app: its violet, lavender, emerald and gold, deepened because pale colors turn white on keys.
+    /// A crescent moon sits on the number pad and holds still while the sky around it drifts.
+    private static let moon: Set<String> = ["Num/", "Num*", "Num7", "Num8", "Num4", "Num5", "Num1", "Num2", "Num0", "Num."]
+    private static func moonglade(_ sky: UInt32, _ letters: UInt32) -> [String: RGB] {
+        paint { k in
+            if moon.contains(k.id) { return 0xFFB414 }
+            if moves.contains(k.id) { return 0x14D282 }
+            return modifiers.contains(k.id) || isFunction(k) || numberPad.contains(k.id) ? sky : letters
+        }
+    }
+
     static let all: [Theme] = [
+        Theme(name: "Moonglade", colors: moonglade(0x2A0F96, 0x9650FF), motion: Motion(kind: .fade, speed: 0.6, other: moonglade(0x140650, 0x4B1EC8), otherName: "night")),
         // Still
         Theme(name: "Candlelight", colors: paint { modifiers.contains($0.id) ? 0xD04A00 : 0xFF8C1E }),
         Theme(name: "Moonlight", colors: paint { modifiers.contains($0.id) || isFunction($0) ? 0x1636C8 : 0xA8C4FF }),
@@ -49,10 +61,12 @@ extension Library {
     /// The ones that aren't here, whatever they were renamed to.
     var missingStarters: [Theme] { Starters.all.filter { s in !themes.contains { $0.colors == s.colors && $0.motion == s.motion } } }
 
-    /// Only the first time, so a deleted theme stays deleted. Returns true when it added any.
+    /// Each only once, so a deleted theme stays deleted. Returns true when it added any.
     mutating func addStartersOnce() -> Bool {
-        guard starters == nil else { return false }
-        starters = 1
-        return add(missingStarters) > 0
+        let had = starters ?? 0
+        guard had < 2 else { return false }
+        starters = 2
+        // Moonglade came second; libraries at 1 were given all the others.
+        return add(missingStarters.filter { had == 0 || $0.name == "Moonglade" }) > 0
     }
 }

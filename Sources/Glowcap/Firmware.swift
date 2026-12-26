@@ -28,7 +28,7 @@ struct FirmwareList: Codable, Equatable {
     static func get(_ url: URL) async throws -> Data {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 15
-        config.httpAdditionalHeaders = ["User-Agent": "PaintDeck", "Accept-Language": "en"]
+        config.httpAdditionalHeaders = ["User-Agent": "Glowcap", "Accept-Language": "en"]
         let session = URLSession(configuration: config)
         defer { session.finishTasksAndInvalidate() }
         let (data, response) = try await session.data(from: url)
@@ -68,7 +68,7 @@ struct FirmwarePackage {
         guard let name = list.file, name.lowercased().hasSuffix(".zip"), !name.contains("/"), !name.contains("\\"), !name.hasPrefix(".") else { throw Problem.unexpected }
         let data = try await FirmwareList.get(FirmwareList.folder.appending(path: name))
         guard data.count < 50 << 20 else { throw Problem.unexpected }
-        let folder = FileManager.default.temporaryDirectory.appending(path: "PaintDeck-firmware-\(UUID().uuidString)")
+        let folder = FileManager.default.temporaryDirectory.appending(path: "Glowcap-firmware-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let zip = folder.appending(path: "package.zip")
         try data.write(to: zip)
@@ -174,7 +174,7 @@ struct FirmwareSheet: View {
             Button("Cancel", role: .cancel) {}
         } message: { t in
             Text((t == .receiver ? "The keyboard, and anything else that uses this receiver, stops working until it's done and may need pairing again. Use a mouse or trackpad that doesn't need the receiver. If something goes wrong, the keyboard still works over its cable." : "The keyboard won't type until it's done, so keep a mouse or trackpad at hand.")
-                 + " If it's connected through a USB switch, leave the switch on this Mac until PaintDeck says it's done. PaintDeck downloads the file from ASUS and checks it first. There is no way back to the old version. PaintDeck is not made by ASUS, and a failed update could leave the \(t.name) unusable.")
+                 + " If it's connected through a USB switch, leave the switch on this Mac until Glowcap says it's done. Glowcap downloads the file from ASUS and checks it first. There is no way back to the old version. Glowcap is not made by ASUS, and a failed update could leave the \(t.name) unusable.")
         }
     }
 

@@ -1,7 +1,7 @@
 import KeyboardKit
 import SwiftUI
 import XCTest
-@testable import PaintDeck
+@testable import Glowcap
 
 /// The sample files here are written for the tests, in the shape real ones have.
 final class ThemeImportTests: XCTestCase {

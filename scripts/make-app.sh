@@ -1,12 +1,12 @@
 #!/bin/zsh
-# Builds build/PaintDeck.app, signed with the first signing identity on this Mac (or ad hoc).
+# Builds build/Glowcap.app, signed with the first signing identity on this Mac (or ad hoc).
 set -euo pipefail
 cd "${0:A:h}/.."
-swift build -c release --product PaintDeck
-app=build/PaintDeck.app
+swift build -c release --product Glowcap
+app=build/Glowcap.app
 rm -rf "$app" build/AppIcon.iconset
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" build/AppIcon.iconset
-cp .build/release/PaintDeck "$app/Contents/MacOS/"
+cp .build/release/Glowcap "$app/Contents/MacOS/"
 cp Support/Info.plist "$app/Contents/"
 swift scripts/icon.swift build/icon.png
 for s in 16 32 128 256 512; do

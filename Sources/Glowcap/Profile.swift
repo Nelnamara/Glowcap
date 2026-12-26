@@ -34,9 +34,9 @@ struct Theme: Codable, Equatable, Identifiable {
     var motion: Motion?
 }
 
-/// What "Export" writes: one theme or many. A PaintDeck backup reads as one too, because it also keeps its themes under `themes`.
+/// What "Export" writes: one theme or many. A Glowcap backup reads as one too, because it also keeps its themes under `themes`.
 struct ThemeFile: Codable {
-    var kind = "PaintDeck themes"
+    var kind = "Glowcap themes"
     var version = 1
     var themes: [Theme]
 
@@ -87,7 +87,7 @@ struct Library: Codable, Equatable {
         return themes.count - before
     }
 
-    static let folder = URL.applicationSupportDirectory.appending(path: "PaintDeck")
+    static let folder = URL.applicationSupportDirectory.appending(path: "Glowcap")
     static let file = folder.appending(path: "library.json")
 
     static func load(from url: URL = file) throws -> Library {

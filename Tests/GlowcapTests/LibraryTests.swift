@@ -1,10 +1,10 @@
 import KeyboardKit
 import SwiftUI
 import XCTest
-@testable import PaintDeck
+@testable import Glowcap
 
 final class LibraryTests: XCTestCase {
-    private let file = FileManager.default.temporaryDirectory.appending(path: "paintdeck-\(UUID()).json")
+    private let file = FileManager.default.temporaryDirectory.appending(path: "glowcap-\(UUID()).json")
     override func tearDown() { try? FileManager.default.removeItem(at: file) }
 
     /// Backups and the app's own file use the same format, so everything has to survive the trip.
@@ -64,7 +64,7 @@ final class LibraryTests: XCTestCase {
         let mine = Theme(name: "Ocean", colors: ["A": RGB(1, 2, 3)])
         lib.themes = [mine]
         XCTAssertTrue(lib.addStartersOnce())
-        XCTAssertEqual(lib.themes.count, 13); XCTAssertEqual(lib.themes[0], mine); XCTAssertTrue(lib.themes.contains { $0.name == "Ocean 2" })
+        XCTAssertEqual(lib.themes.count, 14); XCTAssertEqual(lib.themes[0], mine); XCTAssertTrue(lib.themes.contains { $0.name == "Ocean 2" })
         lib.themes.removeAll { $0.name == "Sunset" }
         let i = lib.themes.firstIndex { $0.name == "Embers" }!; lib.themes[i].name = "My fire"
         try lib.write(to: file)
@@ -73,10 +73,24 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(again.missingStarters.map(\.name), ["Sunset"], "a renamed one isn't missing")
     }
 
+    func testMoongladeJoinsLibrariesThatHadTheFirstTwelve() throws {
+        var lib = Library()
+        lib.themes = Starters.all.filter { !["Moonglade", "Sunset"].contains($0.name) }; lib.starters = 1
+        XCTAssertTrue(lib.addStartersOnce())
+        XCTAssertEqual(lib.themes.count, 12, "Sunset was deleted, so it stays away"); XCTAssertEqual(lib.themes.last?.name, "Moonglade")
+        XCTAssertFalse(lib.addStartersOnce())
+    }
+
+    func testThemesExportedAsPaintDeckStillOpen() throws {
+        let old = String(decoding: try ThemeFile.data([Starters.all[1]]), as: UTF8.self).replacingOccurrences(of: "Glowcap", with: "PaintDeck")
+        XCTAssertTrue(old.contains("PaintDeck themes"))
+        XCTAssertEqual(try ThemeFile.read(Data(old.utf8)).first?.colors, Starters.all[1].colors)
+    }
+
     func testReadyMadeThemesAreComplete() {
         let every = Set(ScopeII96.keys.map(\.id))
         for t in Starters.all { XCTAssertEqual(Set(t.colors.keys), every, t.name); XCTAssertTrue(t.colors.values.allSatisfy { $0 != .off }, t.name) }
-        XCTAssertEqual(Set(Starters.all.map(\.name)).count, 12)
+        XCTAssertEqual(Set(Starters.all.map(\.name)).count, 13)
     }
 
     /// Draws them all to a picture. Run with SHEET=<path.png>.

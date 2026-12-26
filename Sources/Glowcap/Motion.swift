@@ -1,7 +1,7 @@
 import Foundation
 import KeyboardKit
 
-/// Makes a set of painted colors move. PaintDeck draws every frame itself, so it runs only while the app does.
+/// Makes a set of painted colors move. Glowcap draws every frame itself, so it runs only while the app does.
 struct Motion: Codable, Equatable {
     enum Kind: String, Codable, CaseIterable {
         case breathe, wave, twinkle, fade, layers

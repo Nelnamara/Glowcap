@@ -1,18 +1,18 @@
-# PaintDeck
+# Glowcap
 
 A Mac app for the lights and keys of the ASUS ROG Strix Scope II 96 Wireless. Not made by or connected with ASUS.
 
 - `Sources/KeyboardKit`: layout, messages and connection. `Command` lists every message the app can send in normal use; reset and calibration commands are left out on purpose. Firmware messages are separate, in `FirmwareUpdater`, and only the Update button leads there.
-- `Sources/PaintDeck`: the window and the menu bar item.
+- `Sources/Glowcap`: the window and the menu bar item.
 - `Sources/kbctl`: a small tool for checking the keyboard from Terminal (`swift run kbctl status`).
-- `scripts/make-app.sh`: builds `build/PaintDeck.app`.
+- `scripts/make-app.sh`: builds `build/Glowcap.app`.
 
 ## What the keyboard allows (firmware 8.00.05, 2.4 GHz receiver and USB cable)
 
-- Your own per-key colors are drawn by the Mac, so they show only while PaintDeck runs. The receiver ignores them until `73 00 00 00 01` is sent; then the standard lamp array interface takes over.
+- Your own per-key colors are drawn by the Mac, so they show only while Glowcap runs. The receiver ignores them until `73 00 00 00 01` is sent; then the standard lamp array interface takes over.
 - Built-in effects, changed keys and the sleep timer live in the keyboard. "Save to keyboard" writes the active profile to its memory.
-- Changed keys can't be read back, so the app keeps its own record in `~/Library/Application Support/PaintDeck/library.json`.
-- The wheel's mode can be read but not set; only the button beside it changes it. Every profile keeps its own, so after switching with the wheel PaintDeck stays in custom and blocks the volume and track keys too.
+- Changed keys can't be read back, so the app keeps its own record in `~/Library/Application Support/Glowcap/library.json`.
+- The wheel's mode can be read but not set; only the button beside it changes it. Every profile keeps its own, so after switching with the wheel Glowcap stays in custom and blocks the volume and track keys too.
 - In custom mode the wheel also sends an ordinary mouse scroll (receiver interface page 01 usage 02) and no known command stops it. macOS refuses to seize that interface without a privacy permission, so `WheelFilter.swift` drops the matching scroll events instead, which needs Accessibility (called "System & App Protection Override" since macOS 27).
 - The keyboard announces things on the media interface (page 0C), report 4 on the receiver: `72 01`/`72 04` wheel up/down, `91 00 00 n` new wheel mode (0 volume, 1 media, 2 brightness, 3 custom), `81 03 00 1/0` awake/asleep. `71` on the same channel lists the keys that are down: it is dropped unread.
 - Any question resets its sleep timer, so the app only talks to it while keys are being pressed.
@@ -34,7 +34,7 @@ Over the USB cable (1AAE, page FF00, no report ID) every message works the same.
 
 ## Firmware
 
-PaintDeck can update the keyboard and the receiver (`FirmwareUpdater`), from the Firmware window. The receiver only has to be plugged in; the keyboard has to be on its cable. **Receiver: done on real hardware, 6.00.25 to 7.00.08, 26 Dec 2026. Keyboard: not yet tried on a real one**, since ours is newer than ASUS's list. Both tested against a simulated bootloader and ASUS's real files. It downloads ASUS's package when asked, never runs the program in it, and refuses a file whose layout, checksum, product number or version is not as expected. An interrupted update shows as "Update not finished" and can be finished from the same window. Optional tests: `ASUS_ZIP=<path>`, `DOWNLOAD=1`, `KEYBOARD=1` (the last only reads the receiver's version).
+Glowcap can update the keyboard and the receiver (`FirmwareUpdater`), from the Firmware window. The receiver only has to be plugged in; the keyboard has to be on its cable. **Receiver: done on real hardware, 6.00.25 to 7.00.08, 26 Dec 2026. Keyboard: not yet tried on a real one**, since ours is newer than ASUS's list. Both tested against a simulated bootloader and ASUS's real files. It downloads ASUS's package when asked, never runs the program in it, and refuses a file whose layout, checksum, product number or version is not as expected. An interrupted update shows as "Update not finished" and can be finished from the same window. Optional tests: `ASUS_ZIP=<path>`, `DOWNLOAD=1`, `KEYBOARD=1` (the last only reads the receiver's version).
 
 ASUS lists versions at `gearlink.asus.com/api/v1/firmware-update-tools/manifests?pids[]=6830&os=Windows` (26 Dec 2026: keyboard 8.00.04, receiver 7.00.08); the update itself is a Windows program in a zip. There is no Mac version.
 
@@ -53,3 +53,10 @@ Tool 1.00.02, zip SHA-256 `77d0c4360c52d2637edd59b7aaacbae4994e8894bea43f0e171cf
 Replies repeat the question without its top bit (`8F` gives `0F`): byte 1 is the status, byte 2 the error (1 address, 2 locked, 3 length). Never send `2A`/`AA`, `7C` or `FB`. Keyboard: `m 1AAE 1AAF 112 200 FF00 FF00 4`, same messages, cable only.
 
 The last word of the program is the sum of all its other 32-bit words (0xCAE24A10 for 7.00.08; verified). The bootloader in ASUS's file refuses writes below 0xC000 and only starts a program whose sum matches, so an interrupted update should stay in the bootloader and can be tried again (simulated only). The bootloader in a 6.00.25 receiver took the same messages. The keyboard stayed paired and typed wirelessly right after it.
+
+## Before a public release
+
+- A better icon (`scripts/icon.swift` draws the current one). Idea: a glowing mushroom whose cap is a keycap.
+- Check the name Glowcap for trademarks and a web address.
+- Notarization, Intel Macs, older macOS versions, other keyboard layouts.
+- The keyboard's own firmware update, tried on a keyboard with older firmware.

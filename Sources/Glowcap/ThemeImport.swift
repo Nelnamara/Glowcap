@@ -17,9 +17,9 @@ enum ThemeImport {
         case notATheme, noKeyboard, nothingToPlay([String])
         var errorDescription: String? {
             switch self {
-            case .notATheme: "it isn't a theme PaintDeck can read"
+            case .notATheme: "it isn't a theme Glowcap can read"
             case .noKeyboard: "it has no lighting for a keyboard"
-            case .nothingToPlay(let what): "it only has \(what.formatted(.list(type: .and))), which PaintDeck can't play"
+            case .nothingToPlay(let what): "it only has \(what.formatted(.list(type: .and))), which Glowcap can't play"
             }
         }
     }
@@ -214,7 +214,7 @@ private struct ICUE {
         case let k where k.contains("Audio") || k.contains("Visualizer") || k.contains("Music"): "sound effects"
         case let k where k.contains("Image") || k.contains("Canvas") || k.contains("Ambient") || k.contains("Video"): "pictures and screen colors"
         case "LightingLink": "lighting linked to another device"
-        case "": "effects PaintDeck doesn't know"
+        case "": "effects Glowcap doesn't know"
         // "WatercolorSpectrumLighting" reads as "watercolor spectrum".
         default: kind.replacingOccurrences(of: "Lighting", with: "").reduce(into: "") { $0 += $1.isUppercase && !$0.isEmpty ? " " + $1.lowercased() : $1.lowercased() }
         }
@@ -246,7 +246,7 @@ private struct RazerEffect {
     var speed = 15.0, angle = 90.0, width = 100.0
     var split = false, random = false, onPress = false
 
-    /// nil when PaintDeck can't play it.
+    /// nil when Glowcap can't play it.
     func layer() -> Layer? {
         guard !onPress else { return nil }
         /// Colors without places are spread evenly and come back to the first.
@@ -286,7 +286,7 @@ private struct RazerEffect {
         if name.contains("audio") { return "sound effects" }
         if name.contains("ambient") { return "screen colors" }
         if name.contains("fire") { return "fire" }
-        return "effects PaintDeck doesn't know"
+        return "effects Glowcap doesn't know"
     }
 
     static func split(_ all: [RazerEffect]) -> (layers: [Layer], leftOut: [String]) {

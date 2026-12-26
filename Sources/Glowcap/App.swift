@@ -4,13 +4,13 @@ import SwiftUI
 import UserNotifications
 
 @main
-struct PaintDeckApp: App {
+struct GlowcapApp: App {
     @NSApplicationDelegateAdaptor private var delegate: Delegate
     @State private var model = AppModel()
     @Environment(\.openWindow) private var openWindow
 
     var body: some Scene {
-        Window("PaintDeck", id: "main") {
+        Window("Glowcap", id: "main") {
             MainView().environment(model).onAppear { delegate.onQuit = { model.quit() }; delegate.mayQuit = { !model.updating } }.preferredColorScheme(.dark)
         }
         .windowStyle(.hiddenTitleBar)
@@ -99,7 +99,7 @@ private struct StatusMenu: View {
                 atLogin = SMAppService.mainApp.status == .enabled
             }))
             HStack {
-                Button("Open PaintDeck") { openWindow(id: "main"); NSApp.activate() }
+                Button("Open Glowcap") { openWindow(id: "main"); NSApp.activate() }
                 Spacer()
                 Button("Quit") { NSApp.terminate(nil) }
             }

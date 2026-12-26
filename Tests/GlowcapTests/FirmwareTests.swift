@@ -1,6 +1,6 @@
 import KeyboardKit
 import XCTest
-@testable import PaintDeck
+@testable import Glowcap
 
 final class FirmwareTests: XCTestCase {
     func testReadsAsusList() throws {

@@ -1,5 +1,5 @@
 import XCTest
-@testable import PaintDeck
+@testable import Glowcap
 
 final class WheelFilterTests: XCTestCase {
     func testOnlyScrollsThatComeWithATurnAreOurs() {

@@ -3,7 +3,7 @@ import AppKit
 import os
 
 /// Every profile on the keyboard remembers its own wheel mode, and the Mac can't change it. So when the wheel
-/// itself has switched profiles, PaintDeck keeps treating it as custom until the button beside it is pressed.
+/// itself has switched profiles, Glowcap keeps treating it as custom until the button beside it is pressed.
 struct WheelState: Equatable {
     var keyboard = 0
     var held = false
@@ -16,12 +16,12 @@ struct WheelState: Equatable {
 /// In its custom mode the wheel also sends an ordinary scroll, and the keyboard can't be told not to.
 /// This drops the scrolls that arrive together with a wheel report, and lets every other scroll through.
 /// After switching profiles the same goes for the volume and track keys it sends there.
-/// It sees scrolls and media keys only, never typing. macOS allows it once PaintDeck is on the list named by `setting`.
+/// It sees scrolls and media keys only, never typing. macOS allows it once Glowcap is on the list named by `setting`.
 final class WheelFilter: @unchecked Sendable {
     /// macOS 27 renamed the Accessibility list; "Accessibility" there now holds only assistive apps.
     static var setting: String { if #available(macOS 27, *) { "System & App Protection Override" } else { "Accessibility" } }
     static var allowed: Bool { AXIsProcessTrusted() }
-    /// macOS's own request puts PaintDeck on the list, but can open behind other windows, so the list is opened too.
+    /// macOS's own request puts Glowcap on the list, but can open behind other windows, so the list is opened too.
     @MainActor static func ask() {
         _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
@@ -39,7 +39,7 @@ final class WheelFilter: @unchecked Sendable {
     static let mediaKeys: UInt32 = 14
     /// Volume up and down, next and previous track (and their fast forward and rewind forms).
     static func isWheelKey(_ data1: Int) -> Bool { [0, 1, 17, 18, 19, 20].contains((data1 >> 16) & 0xFFFF) }
-    private let log = Logger(subsystem: "com.nelnamara.paintdeck", category: "wheel")
+    private let log = Logger(subsystem: "com.nelnamara.glowcap", category: "wheel")
 
     /// How long after a turn its scroll may come, and how long to wait for a turn that is reported late.
     static let after = 0.06, late = 0.015

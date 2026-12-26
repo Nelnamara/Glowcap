@@ -170,7 +170,7 @@ final class AppModel {
     /// Asking also resets its sleep timer, so this runs only when something was just pressed or chosen.
     private func keepLights() async {
         guard status == .ready, profile.lighting == .myColors, (try? await run({ try $0.lostLights() })) == true else { return }
-        Logger(subsystem: "com.nelnamara.paintdeck", category: "lights").notice("the keyboard had taken its lights back, \(Int(Date().timeIntervalSince(self.wokeAt))) s after it woke")
+        Logger(subsystem: "com.nelnamara.glowcap", category: "lights").notice("the keyboard had taken its lights back, \(Int(Date().timeIntervalSince(self.wokeAt))) s after it woke")
         repaintAll()
     }
     private var wokeAt = Date()
@@ -353,7 +353,7 @@ final class AppModel {
                 package = p
                 image = try p.image(for: t, version: t == .keyboard ? list.keyboard : list.receiver)
             } catch is URLError { update = .failed(t, "The file couldn't be downloaded. Nothing was changed."); return
-            } catch { update = .failed(t, "ASUS's file isn't what PaintDeck expects, so it wasn't used. Nothing was changed."); return }
+            } catch { update = .failed(t, "ASUS's file isn't what Glowcap expects, so it wasn't used. Nothing was changed."); return }
             // It may have been unplugged during the download.
             guard canStart(t) else { update = .failed(t, "The \(t.name) is no longer plugged in. Nothing was changed."); return }
             await write(image)
@@ -461,7 +461,7 @@ final class AppModel {
         spin(to: ((spinTarget ?? now ?? 0) + step + looks.count) % looks.count) { [weak self] in self?.apply(theme: shown[$0]) }
     }
 
-    /// True while the wheel switches things but macOS won't let PaintDeck stop it scrolling as well.
+    /// True while the wheel switches things but macOS won't let Glowcap stop it scrolling as well.
     private(set) var wheelAlsoScrolls = false
     private func filterWheel() {
         let want = library.wheelAction != nil && !quitting
@@ -641,12 +641,12 @@ final class AppModel {
             guard allowed else {
                 library.batteryAlert = 0
                 store()
-                message = "macOS is blocking PaintDeck's notifications, so the battery alert is off. Allow them in System Settings, Notifications, PaintDeck, then set the alert again."
+                message = "macOS is blocking Glowcap's notifications, so the battery alert is off. Allow them in System Settings, Notifications, Glowcap, then set the alert again."
                 return
             }
             checkBattery()
             // Shows that notifications get through, without waiting for a low battery.
-            if !alerted { notify("Battery alert is on", "You'll hear from PaintDeck when the keyboard drops to \(percent)%.") }
+            if !alerted { notify("Battery alert is on", "You'll hear from Glowcap when the keyboard drops to \(percent)%.") }
         }
     }
 
@@ -705,7 +705,7 @@ final class AppModel {
 
     func importThemes() {
         let panel = NSOpenPanel()
-        panel.message = "Choose PaintDeck, iCUE (.cueprofile) or Razer (.ChromaEffects) themes"
+        panel.message = "Choose Glowcap, iCUE (.cueprofile) or Razer (.ChromaEffects) themes"
         panel.allowedContentTypes = [.json] + ThemeImport.extensions.compactMap { UTType(filenameExtension: $0) }
         panel.allowsMultipleSelection = true
         guard panel.runModal() == .OK else { return }
@@ -753,6 +753,6 @@ final class AppModel {
                 await sendJobs(Set(old.keys).union(profile.jobs.keys))
                 if profile.lighting == .myColors { repaintAll() } else { await sendEffect() }
             }
-        } catch { message = "That file isn't a PaintDeck backup." }
+        } catch { message = "That file isn't a Glowcap backup." }
     }
 }

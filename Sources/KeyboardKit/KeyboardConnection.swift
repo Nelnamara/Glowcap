@@ -107,7 +107,7 @@ public final class KeyboardConnection: @unchecked Sendable {
         let thread = Thread { [manager] in
             IOHIDManagerScheduleWithRunLoop(manager, CFRunLoopGetCurrent(), CFRunLoopMode.defaultMode.rawValue)
             let r = IOHIDManagerOpen(manager, IOOptionBits(kIOHIDOptionsTypeNone))
-            if r != kIOReturnSuccess { NSLog("PaintDeck: could not open HID manager: %x", r) }
+            if r != kIOReturnSuccess { NSLog("Glowcap: could not open HID manager: %x", r) }
             CFRunLoopRun()
         }
         thread.name = "keyboard.hid"
