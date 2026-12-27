@@ -56,6 +56,6 @@ The last word of the program is the sum of all its other 32-bit words (0xCAE24A1
 
 ## Before a public release
 
-- Check the name Glowcap for trademarks and a web address.
+- The name Glowcap (searched 26 Dec 2026, USPTO and TMview): one live registration, US 8313597, for electrical heating cables. A software application (Masimo, 97226134) was abandoned 9 Mar 2026. A lamp from Creative.Lighting is sold as GlowCap. Not legal advice; ask a trademark attorney before selling it. glowcap.app and glowcap.io were free.
 - Notarization, Intel Macs, older macOS versions, other keyboard layouts.
 - The keyboard's own firmware update, tried on a keyboard with older firmware.
