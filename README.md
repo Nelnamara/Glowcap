@@ -56,7 +56,6 @@ The last word of the program is the sum of all its other 32-bit words (0xCAE24A1
 
 ## Before a public release
 
-- A better icon (`scripts/icon.swift` draws the current one). Idea: a glowing mushroom whose cap is a keycap.
 - Check the name Glowcap for trademarks and a web address.
 - Notarization, Intel Macs, older macOS versions, other keyboard layouts.
 - The keyboard's own firmware update, tried on a keyboard with older firmware.
