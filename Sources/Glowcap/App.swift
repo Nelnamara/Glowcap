@@ -28,7 +28,7 @@ struct GlowcapApp: App {
         MenuBarExtra {
             StatusMenu().environment(model).preferredColorScheme(.dark)
         } label: {
-            Image(systemName: "keyboard")
+            Image(nsImage: .menuBarMushroom)
             if let b = model.battery, model.status == .ready, b <= 20 { Text("\(b)%") }
         }
         .menuBarExtraStyle(.window)
