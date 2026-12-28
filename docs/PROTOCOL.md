@@ -30,14 +30,15 @@ What differs per model is in `Models.swift`; the shapes and light numbers are in
 - Same messages on every model listed. On the cable and on a model's own receiver: page FF00, no report ID. On the Omni receiver (1ACE): page FF02, report 2.
 - **Which keyboard is behind the Omni receiver:** ask `A0 00 00` on report 1. The answer lists what is paired from byte 4, four bytes each, product number first with the low byte in front; 0 ends it. It can list mice too.
 - **Shape:** byte 5 of the `12 12` answer. `isISO` has the numbers that mean a tall Enter.
-- **Colors:** `C0 81 count 00`, then light number, red, green, blue for each, at most 14 at a time. A light's number is its column times 8 plus its row. The first message takes the lights over; choosing the current profile again hands them back. **Biggest open question:** on 25 Dec 2026 the Scope II 96 answered this message over the receiver and then ignored it, which is why it uses the lamp array. Neither g-helper nor OpenRGB sends anything first to switch it on. Newer models may ignore it too; if they do, they need the lamp array with their own lamp numbers.
+- **Colors on the Omni receiver:** the lamp array, as on the Scope II 96. The keyboard describes each of its lights (place and key number), and `Lamps.swift` puts them on the layout. If they don't fit, or there is no lamp array, the message below is used.
+- **Colors on the cable or a model's own receiver:** `C0 81 count 00`, then light number, red, green, blue for each, at most 14 at a time. A light's number is its column times 8 plus its row. The first message takes the lights over; choosing the current profile again hands them back. **Biggest open question:** on 25 Dec 2026 the Scope II 96 answered this message over the Omni receiver and then ignored it. g-helper uses it everywhere and OpenRGB on older cabled models, and neither sends anything first to switch it on. Newer models may ignore it on the cable too; if they do, they need the lamp array there as well.
 - **Effects:** newer models want wave, ripple and quicksand in parts, others in one message. The number for normal speed is 30, 8 or 1 depending on the model. The TUF K1 and K5 have zones and their own arrangement (`zoneEffect`).
 - **Version:** bytes 6, 5, 4 on newer models, 5, 6, 7 on older ones. **Battery:** byte 5, on the Falchion and Falchion RX Low Profile byte 10.
 - A keyboard can show several interfaces that look alike; the real one answers `12 00` and doesn't have FA in byte 4.
 - The wheel's announcements and the lamp array are only opened on the Scope II 96 family. Another model may carry typing there.
 - **Themes on another shape:** `Fit.swift`. A key the theme's own keyboard doesn't have copies the nearest one it does.
 
-`kbctl direct` paints a Scope II 96 the way the other models are painted, and `kbctl release direct` hands the lights back.
+`kbctl lamps` reads the lights a keyboard describes and, on a Scope II 96, compares them with the measured table. `kbctl direct` paints a Scope II 96 the way the other models are painted, and `kbctl release direct` hands the lights back.
 
 ## Motion
 

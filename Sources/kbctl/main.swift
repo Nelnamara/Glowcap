@@ -1,7 +1,7 @@
 import Foundation
 import KeyboardKit
 
-// Small hardware check tool: kbctl status | raw | listen <seconds> | colors | direct | effect <n> | profile <0-5> | sleep <0-4|255> | combo-test | combo-undo | check
+// Small hardware check tool: kbctl status | raw | listen <seconds> | lamps | colors | direct | effect <n> | profile <0-5> | sleep <0-4|255> | combo-test | combo-undo | check
 let args = Array(CommandLine.arguments.dropFirst())
 let kb = KeyboardConnection()
 if args.first == "listen" { setbuf(stdout, nil); kb.onEvent = { print(Date().formatted(date: .omitted, time: .standard), $0) } }
@@ -33,6 +33,10 @@ do {
         for (n, c) in [("info", Command.readInfo), ("power", .readPower), ("wheel", .readWheelMode), ("own lighting", .readOwnLighting), ("layout", .readLayout)] {
             print(n, try kb.exchange(c).prefix(20).map { String(format: "%02x", $0) }.joined(separator: " "))
         }
+    case "lamps": // Reads only.
+        let all = try kb.readLamps(), map = Lamps.assign(all, to: board)
+        print(all.count, "lamps,", map.map { "\($0.count) of \(board.keys.count) keys" } ?? "which don't fit this layout")
+        if model.id == "scope2-96", !board.isISO { print(map == ScopeII96.lampsByID ? "the same as the measured table" : "NOT the same as the measured table") }
     case "colors", "direct":
         // The way every other model is painted, tried on this one.
         if args.first == "direct" { model.lighting = .direct; kb.use(model, board: board) }

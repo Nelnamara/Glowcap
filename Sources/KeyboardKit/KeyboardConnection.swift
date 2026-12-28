@@ -72,6 +72,9 @@ public final class KeyboardConnection: @unchecked Sendable {
     private var board = Board.scopeII96
     /// Some keyboards show several interfaces that look alike. This is the one that answered.
     private var answering: IOHIDDevice?
+    /// What the keyboard said about its own lights, and which device said so.
+    private var lamps: (list: [Lamp], model: String, device: IOHIDDevice)?
+    private var lampMap: [String: [UInt8]]?
     private var replies: [[UInt8]] = []
     private let replyArrived = DispatchSemaphore(value: 0)
 
@@ -229,7 +232,32 @@ public final class KeyboardConnection: @unchecked Sendable {
             model = paired.lazy.compactMap { n in KeyboardModel.all.first { $0.omni == n } }.first
             if model == nil { return .unknown(paired) }
         }
-        return .known(model!, iso: (try? exchangeOnce(.readLayout, timeout: 0.8, on: port)).flatMap(Self.isISO))
+        let iso = (try? exchangeOnce(.readLayout, timeout: 0.8, on: port)).flatMap(Self.isISO)
+        // Asleep it may not describe its lights, so this is tried again when it wakes.
+        if model!.canPaint, !model!.usesLampArray(iso: iso ?? false), let lampPort = lock.withLock({ currentLampPort }),
+           lock.withLock({ lamps?.device != lampPort.device || lamps?.model != model!.id }), let list = try? readLamps(), !list.isEmpty {
+            lock.withLock { lamps = (list, model!.id, lampPort.device) }
+        }
+        return .known(model!, iso: iso)
+    }
+
+    private var currentLampPort: Port? { lampPorts.first { $0.match.product == current?.match.product } }
+
+    /// Asks the keyboard to describe each of its lights. Changes nothing on it.
+    public func readLamps() throws -> [Lamp] {
+        guard let port = lock.withLock({ currentLampPort }) else { throw KeyboardError.notConnected }
+        func get(_ id: Int, _ size: Int) throws -> [UInt8] {
+            var b = [UInt8](repeating: 0, count: size), n = CFIndex(size)
+            let r = IOHIDDeviceGetReport(port.device, kIOHIDReportTypeFeature, id, &b, &n)
+            guard r == kIOReturnSuccess else { throw KeyboardError.system(r) }
+            return Array(b.prefix(n))
+        }
+        let about = try get(1, 23)
+        guard about.count == 23, about[2] == 0 else { return [] }
+        // Start at the first; each answer moves on to the next.
+        let first: [UInt8] = [2, 0, 0], r = IOHIDDeviceSetReport(port.device, kIOHIDReportTypeFeature, 2, first, first.count)
+        guard r == kIOReturnSuccess else { throw KeyboardError.system(r) }
+        return try (0..<Int(about[1])).compactMap { _ in Lamp(report: try get(3, 29)) }
     }
 
     /// ASUS mice that share the same receiver.
@@ -243,8 +271,19 @@ public final class KeyboardConnection: @unchecked Sendable {
     private static let europe: Set<UInt8> = [3, 4, 5, 7, 8, 11, 12, 15, 18, 19, 20, 23, 25]
     static func isISO(_ r: [UInt8]) -> Bool? { r.count > 5 && r[5] != 0 ? europe.contains(r[5]) : nil }
 
-    public func use(_ model: KeyboardModel, board: Board) { lock.withLock { if model.id != self.model.id || board.id != self.board.id { drawing = false }; self.model = model; self.board = board } }
+    public func use(_ model: KeyboardModel, board: Board) { lock.withLock { if model.id != self.model.id || board.id != self.board.id { drawing = false }
+        self.model = model; self.board = board
+        lampMap = lamps.flatMap { $0.model == model.id ? Lamps.assign($0.list, to: board) : nil }
+    } }
     private var now: (model: KeyboardModel, board: Board) { lock.withLock { (model, board) } }
+    /// The lamp numbers under each key when the lights go through the lamp array, nil when they go by light number.
+    private var lampIDs: [String: [UInt8]]? {
+        lock.withLock {
+            if model.usesLampArray(iso: board.isISO) { return ScopeII96.lampsByID }
+            guard model.lighting != .zones, let lamps, currentLampPort?.device == lamps.device else { return nil }
+            return lampMap
+        }
+    }
 
     // MARK: Readable helpers
 
@@ -264,16 +303,15 @@ public final class KeyboardConnection: @unchecked Sendable {
     // MARK: Lights drawn by the computer
 
     private func writeLamps(_ report: [UInt8]) throws {
-        guard let port = lock.withLock({ lampPorts.first { $0.match.kind == current?.match.kind } }) else { throw KeyboardError.notConnected }
+        guard let port = lock.withLock({ currentLampPort }) else { throw KeyboardError.notConnected }
         let r = IOHIDDeviceSetReport(port.device, kIOHIDReportTypeFeature, CFIndex(report[0]), report, report.count)
         guard r == kIOReturnSuccess else { throw KeyboardError.system(r) }
     }
 
     /// True while a computer is drawing the lights. Asks the keyboard, so it also notices a sleep or a crash.
     public func checkDrawing() throws -> Bool {
-        let (model, board) = now
-        let on: Bool
-        if model.usesLampArray(iso: board.isISO) {
+        let model = now.model, on: Bool
+        if lampIDs != nil {
             let reply = try exchange(.readOwnLighting)
             on = reply.count > 4 && reply[4] == 0
         } else { on = try model.canPaint && info()?.effect == Self.computerDraws }
@@ -291,7 +329,7 @@ public final class KeyboardConnection: @unchecked Sendable {
     public func show(_ colors: [String: RGB], brightness: Int, only: Set<String>? = nil) throws {
         let (model, board) = now
         guard model.canPaint else { return }
-        guard model.usesLampArray(iso: board.isISO) else { return try paint(colors, brightness: brightness, only: only, board: board) }
+        guard let ids = lampIDs else { return try paint(colors, brightness: brightness, only: only, board: board) }
         if !lock.withLock({ drawing }) {
             try exchange(.allowComputerLighting(true))
             try writeLamps([6, 0])
@@ -300,8 +338,8 @@ public final class KeyboardConnection: @unchecked Sendable {
         // The keyboard asks for at least 33 ms between frames.
         let wait = 0.033 - Date().timeIntervalSince(lastFrame)
         if wait > 0 { Thread.sleep(forTimeInterval: wait) }
-        let lamps = ScopeII96.keys.filter { only?.contains($0.id) ?? true }.flatMap { key in
-            (ScopeII96.lampsByID[key.id] ?? []).map { ($0, (colors[key.id] ?? .off).dimmed(brightness)) }
+        let lamps = board.keys.filter { only?.contains($0.id) ?? true }.flatMap { key in
+            (ids[key.id] ?? []).map { ($0, (colors[key.id] ?? .off).dimmed(brightness)) }
         }
         for start in stride(from: 0, to: lamps.count, by: 8) {
             let part = lamps[start..<min(start + 8, lamps.count)]
@@ -332,8 +370,8 @@ public final class KeyboardConnection: @unchecked Sendable {
     public func stopDrawing() throws {
         // Forget it first: if a message below fails, the next frame has to take the lights again.
         lock.withLock { drawing = false }
-        let (model, board) = now
-        guard model.usesLampArray(iso: board.isISO) else {
+        let model = now.model
+        guard lampIDs != nil else {
             // Choosing the profile it is already on makes it load its own lighting again.
             if model.canPaint { try exchange(.selectProfile(UInt8(info()?.profile ?? 0))) }
             return
