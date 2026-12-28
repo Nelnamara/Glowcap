@@ -65,18 +65,18 @@ struct ThemesFlyout: View {
     }
 
     private func card(_ t: Theme) -> some View {
-        let on = model.isShowing(t)
+        let on = model.isShowing(t), board = model.board, seen = t.fitted(to: board)
         return VStack(spacing: 8) {
             Button { model.apply(theme: t) } label: {
                 TimelineView(.animation(minimumInterval: 1 / 12, paused: t.motion == nil || still)) { time in Canvas { ctx, size in
-                    let s = size.width / ScopeII96.width
-                    for (i, k) in ScopeII96.keys.enumerated() {
-                        let base = t.colors[k.id] ?? .off
-                        let c = still ? base : t.motion.map { $0.color(k, index: i, base: base, phase: time.date.timeIntervalSinceReferenceDate * $0.speed) } ?? base
-                        ctx.fill(Path(roundedRect: k.rect(s), cornerRadius: 3 * s), with: .color(c == .off ? Color(hex: 0x303236) : Color(c)))
+                    let s = size.width / board.width
+                    for (i, k) in board.keys.enumerated() {
+                        let base = seen.colors[k.id] ?? .off
+                        let c = still ? base : seen.motion.map { $0.color(board.canvas[i], index: i, base: base, phase: time.date.timeIntervalSinceReferenceDate * $0.speed) } ?? base
+                        ctx.fill(k.shape(s), with: .color(c == .off ? Color(hex: 0x303236) : Color(c)))
                     }
                 } }
-                .aspectRatio(ScopeII96.width / ScopeII96.height, contentMode: .fit)
+                .aspectRatio(board.width / board.height, contentMode: .fit)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain).disabled(model.status != .ready)
@@ -121,7 +121,7 @@ private struct MotionPicker: View {
                 }
                 Menu(motion?.kind == .fade ? motion!.title : "Fade to…") {
                     ForEach(model.library.themes) { t in
-                        Button(t.name) { model.setMotion(Motion(kind: .fade, speed: motion?.speed ?? 1, other: t.colors, otherName: t.name)) }
+                        Button(t.name) { model.setMotion(Motion(kind: .fade, speed: motion?.speed ?? 1, other: t.fitted(to: model.board).colors, otherName: t.name)) }
                     }
                 }
                 .menuStyle(.button).buttonStyle(Chip(on: mine && motion?.kind == .fade)).fixedSize()

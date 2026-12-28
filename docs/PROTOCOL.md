@@ -1,6 +1,6 @@
 # How Glowcap talks to the keyboard
 
-Notes for anyone working on the code. Everything here was measured on one keyboard and one receiver.
+Notes for anyone working on the code. Everything here was measured on one Strix Scope II 96 and one Omni receiver, except "Other models", which was read elsewhere and is not tried yet.
 
 ## What the keyboard allows (firmware 8.00.05, 2.4 GHz receiver and USB cable)
 
@@ -22,6 +22,22 @@ Notes for anyone working on the code. Everything here was measured on one keyboa
 - Key combos (`51 18 01 00 key`, then `53`) do nothing until saved. The `01` plays the combo once; `02`, which g-helper sends, repeats it every 8 ms.
 
 Over the USB cable (1AAE, page FF00, no report ID) every message works the same. Only the version moves: bytes 4-6 of the `12 00` answer instead of 11-13.
+
+## Other models (not tried yet)
+
+What differs per model is in `Models.swift`; the shapes and light numbers are in `Board.swift`. The facts come from reading g-helper and OpenRGB, checked against each other where both know a model.
+
+- Same messages on every model listed. On the cable and on a model's own receiver: page FF00, no report ID. On the Omni receiver (1ACE): page FF02, report 2.
+- **Which keyboard is behind the Omni receiver:** ask `A0 00 00` on report 1. The answer lists what is paired from byte 4, four bytes each, product number first with the low byte in front; 0 ends it. It can list mice too.
+- **Shape:** byte 5 of the `12 12` answer. `isISO` has the numbers that mean a tall Enter.
+- **Colors:** `C0 81 count 00`, then light number, red, green, blue for each, at most 14 at a time. A light's number is its column times 8 plus its row. The first message takes the lights over; choosing the current profile again hands them back. The Scope II 96 in American shape uses the lamp array instead, because that is what was proven on it.
+- **Effects:** newer models want wave, ripple and quicksand in parts, others in one message. The number for normal speed is 30, 8 or 1 depending on the model. The TUF K1 and K5 have zones and their own arrangement (`zoneEffect`).
+- **Version:** bytes 6, 5, 4 on newer models, 5, 6, 7 on older ones. **Battery:** byte 5, on the Falchion and Falchion RX Low Profile byte 10.
+- A keyboard can show several interfaces that look alike; the real one answers `12 00` and doesn't have FA in byte 4.
+- The wheel's announcements and the lamp array are only opened on the Scope II 96 family. Another model may carry typing there.
+- **Themes on another shape:** `Fit.swift`. A key the theme's own keyboard doesn't have copies the nearest one it does.
+
+`kbctl direct` paints a Scope II 96 the way the other models are painted, and `kbctl release direct` hands the lights back.
 
 ## Motion
 

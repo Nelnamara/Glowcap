@@ -39,12 +39,16 @@ public enum ConnectionKind: String, Sendable {
 /// It never opens the interface that carries typing. The channel that announces wheel turns also
 /// lists which keys are down; those reports are thrown away here, before anything looks at them.
 public final class KeyboardConnection: @unchecked Sendable {
-    private struct Match { let kind: ConnectionKind; let product: Int; let page: Int; let reportID: UInt8 }
-    private static let vendor = 0x0B05
-    private static let matches = [
-        Match(kind: .cable, product: 0x1AAE, page: 0xFF00, reportID: 0),
-        Match(kind: .receiver, product: 0x1ACE, page: 0xFF02, reportID: 2),
-    ]
+    private struct Match {
+        let kind: ConnectionKind, product: Int, page: Int, reportID: UInt8
+        /// nil for the Omni receiver, which can carry any of several keyboards.
+        let model: KeyboardModel?
+    }
+    static let vendor = 0x0B05
+    static let omni = 0x1ACE
+    private static let matches = [Match(kind: .receiver, product: omni, page: 0xFF02, reportID: 2, model: nil)] + KeyboardModel.all.flatMap { m in
+        m.cable.map { Match(kind: .cable, product: $0, page: 0xFF00, reportID: 0, model: m) } + m.dongle.map { Match(kind: .receiver, product: $0, page: 0xFF00, reportID: 0, model: m) }
+    }
     private static let reportSize = 64
     /// The standard "lamp array" interface, where per-key colors go.
     private static let lampPage = 0x59
@@ -64,6 +68,10 @@ public final class KeyboardConnection: @unchecked Sendable {
     private var eventPorts: [IOHIDDevice] = []
     private var drawing = false
     private var lastFrame = Date.distantPast
+    private var model = KeyboardModel.scopeII96
+    private var board = Board.scopeII96
+    /// Some keyboards show several interfaces that look alike. This is the one that answered.
+    private var answering: IOHIDDevice?
     private var replies: [[UInt8]] = []
     private let replyArrived = DispatchSemaphore(value: 0)
 
@@ -78,12 +86,18 @@ public final class KeyboardConnection: @unchecked Sendable {
     public init() {}
 
     public var kind: ConnectionKind? { lock.withLock { current?.match.kind } }
-    private var current: Port? { ports.first { $0.match.kind == .cable } ?? ports.first }
+    /// The USB number of what is plugged in: the keyboard on its cable, or its receiver.
+    public var product: Int? { lock.withLock { current?.match.product } }
+    private var current: Port? {
+        let cable = ports.filter { $0.match.kind == .cable }, all = cable.isEmpty ? ports : cable
+        return all.first { $0.device == answering } ?? all.first
+    }
 
     public func start() {
-        let pages = Self.matches + [Self.lampPage, Self.eventPage].flatMap { page in Self.matches.map { Match(kind: $0.kind, product: $0.product, page: page, reportID: 0) } }
-        let filters = pages.map {
-            [kIOHIDVendorIDKey: Self.vendor, kIOHIDProductIDKey: $0.product, kIOHIDPrimaryUsagePageKey: $0.page] as [String: Any]
+        // Only the family these were seen on. Another model may keep its typing on the same interface, and that must stay closed.
+        let extra = Self.matches.filter { $0.model?.hasWheel ?? true }.flatMap { m in [Self.lampPage, Self.eventPage].map { (m.product, $0) } }
+        let filters = (Self.matches.map { ($0.product, $0.page) } + extra).map {
+            [kIOHIDVendorIDKey: Self.vendor, kIOHIDProductIDKey: $0.0, kIOHIDPrimaryUsagePageKey: $0.1] as [String: Any]
         }
         IOHIDManagerSetDeviceMatchingMultiple(manager, filters as CFArray)
         let me = Unmanaged.passUnretained(self).toOpaque()
@@ -129,7 +143,7 @@ public final class KeyboardConnection: @unchecked Sendable {
     }
 
     private func removed(_ device: IOHIDDevice) {
-        lock.withLock { ports.removeAll { $0.device == device }; lampPorts.removeAll { $0.device == device }; eventPorts.removeAll { $0 == device }; drawing = false }
+        lock.withLock { ports.removeAll { $0.device == device }; lampPorts.removeAll { $0.device == device }; eventPorts.removeAll { $0 == device }; if answering == device { answering = nil }; drawing = false }
         onChange?(kind)
     }
 
@@ -156,18 +170,22 @@ public final class KeyboardConnection: @unchecked Sendable {
         return try exchangeOnce(command, timeout: timeout)
     }
 
-    private func exchangeOnce(_ command: Command, timeout: TimeInterval, over kind: ConnectionKind? = nil) throws -> [UInt8] {
+    private func exchangeOnce(_ command: Command, timeout: TimeInterval, on chosen: Port? = nil) throws -> [UInt8] {
+        let body = command.bytes
+        return try exchangeOnce(body, timeout: timeout, on: chosen) { $0[0] == body[0] && $0[1] == body[1] }
+    }
+
+    private func exchangeOnce(_ body: [UInt8], reportID: UInt8? = nil, timeout: TimeInterval, on chosen: Port?, isAnswer: ([UInt8]) -> Bool) throws -> [UInt8] {
         try sendQueue.sync {
-            guard let port = lock.withLock({ kind == nil ? current : ports.first { $0.match.kind == kind } }) else { throw KeyboardError.notConnected }
+            guard let port = lock.withLock({ chosen ?? current }) else { throw KeyboardError.notConnected }
             lock.withLock { replies.removeAll() }
             while replyArrived.wait(timeout: .now()) == .success {}
 
-            let body = command.bytes
             var packet = [UInt8](repeating: 0, count: Self.reportSize)
-            let offset = port.match.reportID == 0 ? 0 : 1
-            if offset == 1 { packet[0] = port.match.reportID }
+            let id = reportID ?? port.match.reportID, offset = id == 0 ? 0 : 1
+            if offset == 1 { packet[0] = id }
             packet.replaceSubrange(offset..<offset + body.count, with: body)
-            let r = IOHIDDeviceSetReport(port.device, kIOHIDReportTypeOutput, CFIndex(port.match.reportID), packet, packet.count)
+            let r = IOHIDDeviceSetReport(port.device, kIOHIDReportTypeOutput, CFIndex(id), packet, packet.count)
             guard r == kIOReturnSuccess else { throw KeyboardError.system(r) }
 
             let deadline = DispatchTime.now() + timeout
@@ -175,7 +193,7 @@ public final class KeyboardConnection: @unchecked Sendable {
                 let reply: [UInt8]? = lock.withLock { replies.isEmpty ? nil : replies.removeFirst() }
                 guard let reply else { continue }
                 if reply[0] == 0xFF, reply[1] == 0xAA { throw KeyboardError.rejected }
-                if reply[0] == body[0], reply[1] == body[1] { return reply }
+                if isAnswer(reply) { return reply }
             }
             throw KeyboardError.noReply
         }
@@ -183,13 +201,65 @@ public final class KeyboardConnection: @unchecked Sendable {
 
     public func send(_ commands: [Command]) throws { for c in commands { try exchange(c) } }
 
+    // MARK: Which keyboard is it
+
+    public enum Identity: Sendable {
+        /// `iso` is nil when it didn't say, for example because it's asleep.
+        case known(KeyboardModel, iso: Bool?)
+        /// The receiver listed only devices Glowcap doesn't know.
+        case unknown([Int])
+        /// The receiver gave no list, or an empty one.
+        case silent
+    }
+
+    /// Asks once what is connected. After `use(_:board:)` everything else is sent in that model's way.
+    public func identify() throws -> Identity {
+        let (port, twins): (Port?, [Port]) = lock.withLock { let c = current; return (c, ports.filter { $0.match.product == c?.match.product }) }
+        guard var port else { throw KeyboardError.notConnected }
+        if twins.count > 1, let real = twins.first(where: { (try? exchangeOnce(.readInfo, timeout: 0.4, on: $0)).map { $0[4] != 0xFA } ?? false }) {
+            port = real
+            lock.withLock { answering = real.device }
+        }
+        var model = port.match.model
+        if model == nil {
+            // Report 1 is the receiver's own channel. This question only lists what is paired.
+            guard let r = try? exchangeOnce([0xA0, 0, 0], reportID: 1, timeout: 0.8, on: port, isAnswer: { $0[0] == 0xA0 }) else { return .silent }
+            let paired = Self.paired(r).filter { !Self.mice.contains($0) }
+            guard !paired.isEmpty else { return .silent }
+            model = paired.lazy.compactMap { n in KeyboardModel.all.first { $0.omni == n } }.first
+            if model == nil { return .unknown(paired) }
+        }
+        return .known(model!, iso: (try? exchangeOnce(.readLayout, timeout: 0.8, on: port)).flatMap(Self.isISO))
+    }
+
+    /// ASUS mice that share the same receiver.
+    private static let mice: Set<Int> = [0x1B65, 0x1C0E, 0x1D4E, 0x1A94, 0x1AD7, 0x1A72, 0x1A68, 0x1A6A, 0x1B1A, 0x1B18, 0x1B68, 0x1B69]
+
+    /// Four bytes per device: its product number, low byte first, and two more. A zero ends the list.
+    static func paired(_ r: [UInt8]) -> [Int] {
+        stride(from: 4, to: r.count - 1, by: 4).lazy.map { Int(r[$0]) | Int(r[$0 + 1]) << 8 }.prefix { $0 != 0 }.map { $0 }
+    }
+
+    private static let europe: Set<UInt8> = [3, 4, 5, 7, 8, 11, 12, 15, 18, 19, 20, 23, 25]
+    static func isISO(_ r: [UInt8]) -> Bool? { r.count > 5 && r[5] != 0 ? europe.contains(r[5]) : nil }
+
+    public func use(_ model: KeyboardModel, board: Board) { lock.withLock { if model.id != self.model.id || board.id != self.board.id { drawing = false }; self.model = model; self.board = board } }
+    private var now: (model: KeyboardModel, board: Board) { lock.withLock { (model, board) } }
+
     // MARK: Readable helpers
 
-    public func info() throws -> KeyboardInfo? { KeyboardInfo(reply: try exchange(.readInfo), over: kind ?? .receiver) }
-    /// The receiver answers this by itself, also while the keyboard is on the cable.
-    public func receiverVersion() throws -> String? { KeyboardInfo(reply: try exchangeOnce(.readInfo, timeout: 0.8, over: .receiver), over: .receiver)?.receiver }
-    public func power() throws -> PowerInfo? { PowerInfo(reply: try exchange(.readPower)) }
-    public func wheelMode() throws -> Int { let r = try exchange(.readWheelMode); return r.count > 4 ? Int(r[4]) : 0 }
+    public func info() throws -> KeyboardInfo? {
+        let r = try exchange(.readInfo), match = lock.withLock { current?.match }
+        return KeyboardInfo(reply: r, over: match?.kind ?? .receiver, omni: match?.model == nil, style: now.model.version)
+    }
+    /// The Omni receiver answers this by itself, also while the keyboard is on the cable.
+    public func receiverVersion() throws -> String? {
+        guard let port = lock.withLock({ ports.first { $0.match.model == nil } }) else { return nil }
+        return KeyboardInfo(reply: try exchangeOnce(.readInfo, timeout: 0.8, on: port), over: .receiver)?.receiver
+    }
+    /// nil for models without a battery, which are not asked.
+    public func power() throws -> PowerInfo? { try now.model.battery.flatMap { PowerInfo(reply: try exchange(.readPower), percentAt: $0) } }
+    public func wheelMode() throws -> Int { guard now.model.hasWheel else { return 0 }; let r = try exchange(.readWheelMode); return r.count > 4 ? Int(r[4]) : 0 }
 
     // MARK: Lights drawn by the computer
 
@@ -201,17 +271,27 @@ public final class KeyboardConnection: @unchecked Sendable {
 
     /// True while a computer is drawing the lights. Asks the keyboard, so it also notices a sleep or a crash.
     public func checkDrawing() throws -> Bool {
-        let reply = try exchange(.readOwnLighting)
-        let on = reply.count > 4 && reply[4] == 0
+        let (model, board) = now
+        let on: Bool
+        if model.usesLampArray(iso: board.isISO) {
+            let reply = try exchange(.readOwnLighting)
+            on = reply.count > 4 && reply[4] == 0
+        } else { on = try model.canPaint && info()?.effect == Self.computerDraws }
         lock.withLock { drawing = on }
         return on
     }
+
+    /// What a keyboard says its effect is while a computer paints it.
+    private static let computerDraws: UInt8 = 0xF1
 
     /// True when the keyboard took its lights back without being asked, so what was sent isn't showing.
     public func lostLights() throws -> Bool { try lock.withLock({ drawing }) && !checkDrawing() }
 
     /// Paints the given keys, or every key when `only` is nil. Other lights keep their color.
     public func show(_ colors: [String: RGB], brightness: Int, only: Set<String>? = nil) throws {
+        let (model, board) = now
+        guard model.canPaint else { return }
+        guard model.usesLampArray(iso: board.isISO) else { return try paint(colors, brightness: brightness, only: only, board: board) }
         if !lock.withLock({ drawing }) {
             try exchange(.allowComputerLighting(true))
             try writeLamps([6, 0])
@@ -235,10 +315,29 @@ public final class KeyboardConnection: @unchecked Sendable {
         lastFrame = Date()
     }
 
+    private func paint(_ colors: [String: RGB], brightness: Int, only: Set<String>?, board: Board) throws {
+        // Taking the lights over clears them, so the first picture has to be a whole one.
+        let some = lock.withLock { drawing } ? only : nil
+        let lights = board.keys.filter { some?.contains($0.id) ?? true }.flatMap { key in
+            (board.lights[key.id] ?? []).map { Command.Light(id: $0, color: (colors[key.id] ?? .off).dimmed(brightness)) }
+        }
+        let wait = 0.033 - Date().timeIntervalSince(lastFrame)
+        if wait > 0 { Thread.sleep(forTimeInterval: wait) }
+        lastFrame = Date()
+        for start in stride(from: 0, to: lights.count, by: Command.maxPaint) { try exchange(.paint(Array(lights[start..<min(start + Command.maxPaint, lights.count)]))) }
+        lock.withLock { drawing = true }
+    }
+
     /// Hands the lights back, so the keyboard runs its own effect again.
     public func stopDrawing() throws {
         // Forget it first: if a message below fails, the next frame has to take the lights again.
         lock.withLock { drawing = false }
+        let (model, board) = now
+        guard model.usesLampArray(iso: board.isISO) else {
+            // Choosing the profile it is already on makes it load its own lighting again.
+            if model.canPaint { try exchange(.selectProfile(UInt8(info()?.profile ?? 0))) }
+            return
+        }
         try writeLamps([6, 1])
         try exchange(.allowComputerLighting(false))
     }

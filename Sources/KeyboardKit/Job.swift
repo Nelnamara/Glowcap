@@ -53,23 +53,24 @@ public enum Job: Codable, Hashable, Sendable {
     ]
     private static let symbols = ["LCtrl": "⌃", "RCtrl": "⌃", "LAlt": "⌥", "RAlt": "⌥", "LShift": "⇧", "RShift": "⇧", "Win": "⌘"]
 
-    public var title: String {
+    /// In the words printed on that keyboard.
+    public func title(on board: Board) -> String {
         if let n = Self.named[self] { return n.0 }
         return switch self {
-        case .key(let id): ScopeII96.byID[id]?.name ?? id
+        case .key(let id): board.name(id)
         case .media(let m): m.title
         case .mouse(let m): m.title
-        case .combo(let ids): ids.map { Self.symbols[$0] ?? ScopeII96.byID[$0]?.label ?? $0 }.joined()
+        case .combo(let ids): ids.map { Self.symbols[$0] ?? board.label($0) }.joined()
         }
     }
 
-    public var short: String {
+    public func short(on board: Board) -> String {
         if let n = Self.named[self] { return n.1 }
         return switch self {
-        case .key(let id): ScopeII96.byID[id]?.label ?? id
+        case .key(let id): board.label(id)
         case .media(let m): m.short
         case .mouse(let m): m.short
-        case .combo: title
+        case .combo: title(on: board)
         }
     }
 
@@ -78,10 +79,10 @@ public enum Job: Codable, Hashable, Sendable {
         guard let code = key.code else { return [] }
         switch job {
         case nil: return [.remap(from: code, to: UInt16(code))]
-        case .key(let id): return ScopeII96.byID[id]?.code.map { [.remap(from: code, to: UInt16($0))] } ?? []
+        case .key(let id): return KeyInfo.byID[id]?.code.map { [.remap(from: code, to: UInt16($0))] } ?? []
         case .media(let m): return [.remap(from: code, to: m.code)]
         case .mouse(let m): return [.remap(from: code, to: m.code)]
-        case .combo(let ids): return Combo.commands(on: code, keys: ids.compactMap { ScopeII96.byID[$0]?.code })
+        case .combo(let ids): return Combo.commands(on: code, keys: ids.compactMap { KeyInfo.byID[$0]?.code })
         }
     }
 }

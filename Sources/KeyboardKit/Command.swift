@@ -32,6 +32,10 @@ public enum Command: Equatable, Sendable {
     case allowComputerLighting(Bool)
     /// `part` counts down to 0 for effects that are sent in several pieces.
     case effect(Effect, speed: UInt8, brightness: UInt8, color: RGB, part: UInt8, first: Bool)
+    /// The TUF K1 and K5 have a handful of zones and their own arrangement of the same message.
+    case zoneEffect(mode: UInt8, speed: UInt8, brightness: UInt8, rest: [UInt8])
+    /// Colors by light number, at most `maxPaint` at a time. The first one takes the lights over.
+    case paint([Light])
     case selectProfile(UInt8)
     case remap(from: UInt8, to: UInt16)
     /// Starts a combo that plays once per press. It does nothing until `save`.
@@ -54,6 +58,12 @@ public enum Command: Equatable, Sendable {
 
     public static let maxComboSteps = 4
 
+    public struct Light: Equatable, Sendable {
+        var id: UInt8, color: RGB
+    }
+    /// One more would not fit the receiver's report.
+    static let maxPaint = 14
+
     /// Message bytes, without the report ID.
     public var bytes: [UInt8] {
         switch self {
@@ -70,6 +80,10 @@ public enum Command: Equatable, Sendable {
             b += [speed, min(100, brightness), ownColors ? 1 : 0, 0, 2]
             if !ownColors { b += [c.r, c.g, c.b] }
             return b
+        case .zoneEffect(let mode, let speed, let brightness, let rest): return [0x51, 0x2C, mode, 0, speed, min(100, brightness), 0, 0] + rest
+        case .paint(let lights):
+            precondition(lights.count <= Self.maxPaint)
+            return [0xC0, 0x81, UInt8(lights.count), 0] + lights.flatMap { [$0.id, $0.color.r, $0.color.g, $0.color.b] }
         case .selectProfile(let n): return [0x51, 0x00, 0, 0, n]
         case .remap(let from, let to): return [0x51, 0x20, from, 0, UInt8(to & 0xFF), UInt8(to >> 8)]
         case .beginCombo(let key):
@@ -88,14 +102,24 @@ public extension Effect {
     /// These pick their own colors on the keyboard; a color sent with them is ignored.
     var usesOwnColors: Bool { [.colorCycle, .wave, .ripple, .quicksand].contains(self) }
 
-    /// This model wants some effects split into several messages.
+    /// Newer models want some effects split into several messages.
     var parts: Int { switch self { case .wave, .ripple: 3; case .quicksand: 2; default: 1 } }
+}
 
-    func commands(speed: UInt8, brightness: Int, color: RGB) -> [Command] {
-        (0..<parts).map { i in
-            .effect(self, speed: speed, brightness: UInt8(min(100, max(0, brightness))), color: color,
-                    part: UInt8(parts - 1 - i), first: i == 0)
+public extension KeyboardModel {
+    func commands(for effect: Effect, brightness: Int, color c: RGB) -> [Command] {
+        let level = UInt8(min(100, max(0, brightness)))
+        guard lighting == .zones else {
+            let parts = splitsEffects ? effect.parts : 1
+            return (0..<parts).map { .effect(effect, speed: speed, brightness: level, color: c, part: UInt8(parts - 1 - $0), first: $0 == 0) }
         }
+        guard effect == .wave else { return [.zoneEffect(mode: effect.rawValue, speed: speed, brightness: level, rest: [c.r, c.g, c.b])] }
+        let rainbow = [0xFF0000, 0xFFFF00, 0x00FF00, 0x0000FF, 0xFF00FF].enumerated().map { i, hex -> [UInt8] in
+            let c = RGB(hex: UInt32(hex)); return [UInt8(i + 1), c.r, c.g, c.b]
+        }
+        // The K1 numbers its wave differently and wants the last color first.
+        guard id == "k1" else { return [.zoneEffect(mode: effect.rawValue, speed: speed, brightness: level, rest: [5] + rainbow.flatMap { $0 })] }
+        return [rainbow[4], rainbow[..<4].flatMap { $0 }].map { .zoneEffect(mode: 3, speed: speed, brightness: level, rest: [0] + $0) }
     }
 }
 
@@ -116,6 +140,7 @@ public struct KeyboardInfo: Equatable, Sendable {
     public var effect: UInt8
     /// 0-5, or nil when the reply makes no sense.
     public var profile: Int?
+    /// Empty when it isn't known where this model keeps it.
     public var firmware: String
     /// The receiver's own version, when the answer came through it.
     public var receiver: String?
@@ -123,17 +148,18 @@ public struct KeyboardInfo: Equatable, Sendable {
     public var asleep: Bool
 
     /// `reply` starts at the command byte (no report ID).
-    init?(reply r: [UInt8], over kind: ConnectionKind = .receiver) {
+    /// `omni` is ASUS's shared receiver, which tells its own version too.
+    init?(reply r: [UInt8], over kind: ConnectionKind = .receiver, omni: Bool = true, style: VersionStyle = .newer) {
         guard r.count > 13 else { return nil }
         effect = r[9]
-        asleep = r[8...13].allSatisfy { $0 == 0 }
+        // On the cable a keyboard always answers for itself, and some models leave these blank.
+        asleep = kind == .receiver && r[8...13].allSatisfy { $0 == 0 }
         // The keyboard says 1-6 and calls its first profile 6.
         profile = (1...6).contains(r[10]) ? Int(r[10]) % 6 : nil
         // Bytes 4-6 are the version of whatever is plugged in: the receiver, or the keyboard itself.
-        let v = kind == .cable ? 4 : 11
-        func version(at i: Int) -> String { String(format: "%X.%02X.%02X", r[i + 2], r[i + 1], r[i]) }
-        firmware = version(at: v)
-        receiver = kind == .receiver ? version(at: 4) : nil
+        func version(_ a: Int, _ b: Int, _ c: Int) -> String { String(format: "%X.%02X.%02X", r[a], r[b], r[c]) }
+        firmware = kind == .receiver ? (style == .newer ? version(13, 12, 11) : "") : style == .newer ? version(6, 5, 4) : version(5, 6, 7)
+        receiver = kind == .receiver && omni ? version(6, 5, 4) : nil
     }
 }
 
@@ -142,8 +168,8 @@ public struct PowerInfo: Equatable, Sendable {
     public var sleep: UInt8
     public var charging: Bool
 
-    init?(reply r: [UInt8]) {
-        guard r.count > 8, r[5] <= 100 else { return nil }
-        percent = Int(r[5]); sleep = r[6]; charging = r[8] == 1
+    init?(reply r: [UInt8], percentAt p: Int = 5) {
+        guard r.count > max(8, p), r[p] <= 100 else { return nil }
+        percent = Int(r[p]); sleep = r[6]; charging = r[8] == 1
     }
 }

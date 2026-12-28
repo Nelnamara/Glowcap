@@ -1,6 +1,6 @@
 # Glowcap
 
-A Mac app for the lights and keys of the **ASUS ROG Strix Scope II 96 Wireless**. It lives in the menu bar, so there is no browser tab to keep open.
+A Mac app for the lights and keys of **ASUS ROG and TUF Gaming keyboards**. It lives in the menu bar, so there is no browser tab to keep open.
 
 Free and open source. Not made by, or connected with, ASUS.
 
@@ -8,27 +8,43 @@ Free and open source. Not made by, or connected with, ASUS.
 
 ## What it does
 
+Glowcap sees which keyboard is plugged in and shows its own keys and only what it can do. Each model keeps its own six profiles; themes work on all of them.
+
 - **Paint every key**, or use the keyboard's own effects: static, breathing, color cycle, wave, ripple, reactive, starry night and rain.
 - **Themes that move.** Thirteen come with the app. Save your own, share them as files, and pick one from the menu bar.
 - **Bring your old themes.** Import Corsair iCUE (`.cueprofile`) and Razer Synapse (`.ChromaEffects`) files.
 - **Change what keys do:** another key, a combo, media keys or mouse buttons, in six profiles saved in the keyboard.
-- **Give the wheel a job** in its custom mode: switch themes, profiles or effects.
-- **Battery, sleep and brightness**, with a low battery alert.
-- **Firmware.** Shows when ASUS has something newer for the keyboard or the receiver, and can install it. Read the warning below first.
+- **Give the wheel a job** in its custom mode: switch themes, profiles or effects (Strix Scope II 96 family).
+- **Battery, sleep and brightness**, with a low battery alert on wireless models.
+- **Firmware.** Shows when ASUS lists something newer. It can install it for the ROG Omni receiver and the Strix Scope II 96 Wireless; for other keyboards it links to ASUS. Read the warning below first.
 
 ![Some of the themes, standing still and at two moments of their motion](docs/images/themes.png)
 
-## This is a test version
+## Which keyboards
 
-So far it has been used on one keyboard and one Mac. What is known:
+**This is a test version. Only one model has been used with it for real.** The others are built from what is publicly known about how they work, and need someone who owns one to try them. If that's you, please [say how it went](https://github.com/Nelnamara/Glowcap/issues/new/choose), also when everything works.
 
-| | |
+| Keyboard | Tried |
 |---|---|
-| Keyboard | ROG Strix Scope II 96 Wireless only, US layout. Other layouts should connect, but the picture of the keys won't match. Other ROG keyboards are not supported. |
-| Connection | The 2.4 GHz receiver or the USB cable. Not Bluetooth. |
-| Mac | Tested on Apple silicon with macOS 27. Built for Intel and macOS 15 or later too, not yet tried there. |
+| ROG Strix Scope II 96 Wireless (US layout) | **Yes** |
+| ROG Strix Scope II 96 RX Wireless, Strix Scope II, Scope II RX | Not yet |
+| ROG Azoth, Azoth X, Azoth Extreme, Azoth Extreme SE | Not yet |
+| ROG Falchion, Falchion RX Low Profile, Falchion Ace, Ace HFX, Ace 75 HE | Not yet |
+| ROG Strix Scope, Scope RX (also EVA and EVA-02), Scope NX Wireless Deluxe | Not yet |
+| ROG Strix Scope TKL, NX TKL Moonlight White, RX TKL Wireless Deluxe | Not yet |
+| ROG Strix Flare, Flare II, Flare II Animate | Not yet |
+| ROG Claymore II (without the number pad's own lights and keys) | Not yet |
+| TUF Gaming K3, K3 Gen II, K7, TX98 | Not yet |
+| TUF Gaming K1, K5 (built-in effects only: they have no light per key) | Not yet |
 
-> **Firmware updates.** The receiver's update has been done once on a real receiver and worked. **The keyboard's update has never been run on a real keyboard.** There is no way back to the old version, and a failed update could leave the keyboard unusable. If you don't want to be the first, use [ASUS's own Windows tool](https://www.asus.com/support/faq/1054795/). Nothing is ever installed unless you press Update and confirm.
+Another ASUS keyboard? Plug it in. Glowcap says it doesn't know it yet and makes a short report you can send, so it can be added.
+
+- **Layouts:** American and European, with the tall Enter key. On a European keyboard the letters follow your Mac's input language. Only the American one has been tried.
+- **Connection:** the 2.4 GHz receiver or the USB cable. Not Bluetooth.
+- **Not there:** the little screens on the Azoth and Flare II Animate, and settings for adjustable switches (HFX, HE).
+- **Mac:** tested on Apple silicon with macOS 27. Built for Intel and macOS 15 or later too, not yet tried there.
+
+> **Firmware updates.** The receiver's update has been done once on a real receiver and worked. **The update of the Strix Scope II 96 itself has never been run on a real keyboard.** There is no way back to the old version, and a failed update could leave the keyboard unusable. If you don't want to be the first, use [ASUS's own Windows tool](https://www.asus.com/support/faq/1054795/). Nothing is ever installed unless you press Update and confirm.
 
 ## Install
 
@@ -57,10 +73,14 @@ Built with Xcode 27. No outside libraries.
 scripts/make-app.sh
 ```
 
-- `Sources/KeyboardKit`: layout, messages and connection. `Command` lists every message the app can send in normal use; reset and calibration commands are left out on purpose. Firmware messages are separate, in `FirmwareUpdater`, and only the Update button leads there.
+- `Sources/KeyboardKit`: models, layouts, messages and connection. A new keyboard is one line in `Models.swift`, and a layout in `Board.swift` if it has a new shape. `Command` lists every message the app can send in normal use; reset and calibration commands are left out on purpose. Firmware messages are separate, in `FirmwareUpdater`, and only the Update button leads there.
 - `Sources/Glowcap`: the window and the menu bar item.
 - `Sources/kbctl`: a small tool for checking the keyboard from Terminal (`swift run kbctl status`).
 - [docs/PROTOCOL.md](docs/PROTOCOL.md): how the keyboard talks, and how ASUS's updater works.
+
+## Thanks
+
+[g-helper](https://github.com/seerge/g-helper) and [OpenRGB](https://openrgb.org) worked out much of how these keyboards talk. They were read as a reference for the models not tried yet; none of their code is in Glowcap.
 
 ## License
 

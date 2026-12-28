@@ -8,9 +8,15 @@ struct FirmwareList: Codable, Equatable {
     var receiver: String
     /// The name of ASUS's package with both files.
     var file: String?
+    /// The keyboard this list is about. nil in lists kept from when there was only one.
+    var pid: Int?
+    var product: Int { pid ?? Self.packaged }
 
-    /// The same list ASUS's Gear Link page reads. 6830 is this keyboard's product number (0x1AAE).
-    static let source = URL(string: "https://gearlink.asus.com/api/v1/firmware-update-tools/manifests?pids%5B%5D=6830&os=Windows")!
+    /// The Scope II 96 (6830). Its package also holds the one file for every Omni receiver.
+    static let packaged = 0x1AAE
+    /// The same list ASUS's Gear Link page reads.
+    static func source(_ product: Int) -> URL { URL(string: "https://gearlink.asus.com/api/v1/firmware-update-tools/manifests?pids%5B%5D=\(product)&os=Windows")! }
+    static let gearLink = URL(string: "https://gearlink.asus.com/")!
     static let guide = URL(string: "https://www.asus.com/support/faq/1054795/")!
     static let folder = URL(string: "https://gearlink.asus.com/firmware-update-tools/6830/windows/")!
 
@@ -18,12 +24,25 @@ struct FirmwareList: Codable, Equatable {
 
     init(asus data: Data) throws {
         struct Entry: Decodable { var pid: String; var deviceFWVersion: String; var dongleFWVersion: String; var filename: String? }
-        guard let e = try JSONDecoder().decode([Entry].self, from: data).first(where: { $0.pid == "6830" }),
+        guard let e = try JSONDecoder().decode([Entry].self, from: data).first(where: { $0.pid == String(Self.packaged) }),
               Self.parts(e.deviceFWVersion) != nil, Self.parts(e.dongleFWVersion) != nil else { throw CocoaError(.fileReadCorruptFile) }
         self.init(keyboard: e.deviceFWVersion, receiver: e.dongleFWVersion, file: e.filename)
     }
 
-    static func fetch() async throws -> FirmwareList { try FirmwareList(asus: await get(source)) }
+    /// Another model's version, only to compare with. Empty when it isn't on the list.
+    static func version(asus data: Data, product: Int) throws -> String {
+        struct Entry: Decodable { var pid: String?; var deviceFWVersion: String? }
+        let v = try JSONDecoder().decode([Entry].self, from: data).first { $0.pid == String(product) }?.deviceFWVersion ?? ""
+        return parts(v) == nil ? "" : v
+    }
+
+    static func fetch(product: Int, omni: Bool) async throws -> FirmwareList {
+        if product == packaged { return try FirmwareList(asus: await get(source(packaged))) }
+        let version = try version(asus: await get(source(product)), product: product)
+        var list = omni ? try FirmwareList(asus: await get(source(packaged))) : FirmwareList(keyboard: "", receiver: "")
+        list.keyboard = version; list.pid = product
+        return list
+    }
 
     static func get(_ url: URL) async throws -> Data {
         let config = URLSessionConfiguration.ephemeral
@@ -32,7 +51,7 @@ struct FirmwareList: Codable, Equatable {
         let session = URLSession(configuration: config)
         defer { session.finishTasksAndInvalidate() }
         let (data, response) = try await session.data(from: url)
-        guard (response as? HTTPURLResponse)?.statusCode == 200, response.url?.scheme == "https", response.url?.host() == source.host() else { throw URLError(.badServerResponse) }
+        guard (response as? HTTPURLResponse)?.statusCode == 200, response.url?.scheme == "https", response.url?.host() == gearLink.host() else { throw URLError(.badServerResponse) }
         return data
     }
 
@@ -129,7 +148,7 @@ struct FirmwareSheet: View {
             Grid(alignment: .leading, horizontalSpacing: 26, verticalSpacing: 12) {
                 GridRow { Text(""); Text("Yours"); Text("On ASUS's list"); Text("") }.font(.system(size: 12)).foregroundStyle(.secondary)
                 row("Keyboard", .keyboard, model.firmware, model.latest?.keyboard)
-                row("Receiver", .receiver, model.receiverFirmware, model.latest?.receiver)
+                if model.type.omni != nil || model.isWaiting(.receiver) { row("Receiver", .receiver, model.receiverFirmware, model.latest?.receiver) }
             }
             switch model.update {
             case .working(let t, let what, let part):
@@ -140,10 +159,12 @@ struct FirmwareSheet: View {
             case .done(let t, let version): Label("The \(t.name) is now on \(version).", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
             case .failed(_, let why): Text(why).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
             case nil:
-                if model.canUpdate(.keyboard) && model.kind != .cable {
+                if !model.type.installsFirmware {
+                    Text("Glowcap doesn't update this keyboard itself. ASUS's own tools do.").foregroundStyle(.secondary)
+                } else if model.canUpdate(.keyboard) && model.kind != .cable {
                     Text("To update the keyboard, plug in its cable and set the switch on it to USB.").fixedSize(horizontal: false, vertical: true)
                 }
-                if model.kind == .cable && model.receiverFirmware.isEmpty && !model.isWaiting(.receiver) {
+                if model.type.omni != nil && model.kind == .cable && model.receiverFirmware.isEmpty && !model.isWaiting(.receiver) {
                     Text("The receiver isn't plugged in. Plug it into the Mac to see its version and update it. The keyboard doesn't need its cable for that.").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -183,9 +204,10 @@ struct FirmwareSheet: View {
         GridRow {
             Text(name).fontWeight(.semibold)
             Text(waiting ? "Update not finished" : mine.isEmpty ? "Not known" : mine).monospacedDigit()
-            Text(latest ?? "Not known").monospacedDigit()
+            Text(latest.map { $0.isEmpty ? "Not on it" : $0 } ?? "Not known").monospacedDigit()
             if waiting { Button("Finish update…") { asking = target }.disabled(model.updating) }
-            else if mine.isEmpty || latest == nil { Text("") }
+            else if mine.isEmpty || (latest ?? "").isEmpty { Text("") }
+            else if model.canUpdate(target), !model.canInstall(target) { Link("Update at ASUS…", destination: FirmwareList.gearLink) }
             else if model.canUpdate(target) { Button("Update…") { asking = target }.disabled(model.updating || !model.canStart(target)) }
             else { Label("Up to date", systemImage: "checkmark.circle.fill").foregroundStyle(.green) }
         }

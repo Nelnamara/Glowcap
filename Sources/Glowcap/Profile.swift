@@ -32,6 +32,8 @@ struct Theme: Codable, Equatable, Identifiable {
     var name: String
     var colors: [String: RGB]
     var motion: Motion?
+    /// The keyboard layout it was made on. nil is the Scope II 96, which the ready-made and imported ones use too.
+    var board: String?
 }
 
 /// What "Export" writes: one theme or many. A Glowcap backup reads as one too, because it also keeps its themes under `themes`.
@@ -42,12 +44,12 @@ struct ThemeFile: Codable {
 
     private struct Incoming: Decodable { var themes: [Theme] }
 
-    /// Themes with at least one key this keyboard has. Keys it doesn't have are left out.
+    /// Themes with at least one key any ASUS keyboard has. Unknown keys are left out.
     static func read(_ data: Data) throws -> [Theme] {
-        let known = Set(ScopeII96.keys.map(\.id))
+        let known = Set(KeyInfo.all.map(\.id))
         return try JSONDecoder().decode(Incoming.self, from: data).themes.compactMap { t in
             let colors = t.colors.filter { known.contains($0.key) }
-            return colors.isEmpty ? nil : Theme(name: t.name, colors: colors, motion: t.motion?.kind == .layers && t.motion?.layers?.isReasonable != true ? nil : t.motion)
+            return colors.isEmpty ? nil : Theme(name: t.name, colors: colors, motion: t.motion?.kind == .layers && t.motion?.layers?.isReasonable != true ? nil : t.motion, board: t.board)
         }
     }
 
@@ -65,7 +67,17 @@ enum WheelAction: String, Codable, CaseIterable {
 }
 
 struct Library: Codable, Equatable {
+    /// What belongs to one keyboard model.
+    struct Shelf: Codable, Equatable {
+        var profiles = (1...6).map { Profile(name: "Profile \($0)") }
+        var unsaved: Set<Int> = []
+    }
+
     var version = 1
+    /// `profiles` and `unsaved` are this model's. nil is the Scope II 96, the only one there was at first.
+    var model: String?
+    /// The other models' own, put away until they're connected again.
+    var shelves: [String: Shelf]?
     var profiles = (1...6).map { Profile(name: "Profile \($0)") }
     var themes: [Theme] = []
     /// Set once the ready-made themes have been added.
@@ -75,6 +87,16 @@ struct Library: Codable, Equatable {
     var wheelAction: WheelAction?
     /// Profiles with changes that are not in the keyboard's own memory yet.
     var unsaved: Set<Int> = []
+
+    mutating func use(model id: String) {
+        let now = model ?? KeyboardModel.scopeII96.id
+        guard id != now else { return }
+        var all = shelves ?? [:]
+        all[now] = Shelf(profiles: profiles, unsaved: unsaved)
+        let mine = all.removeValue(forKey: id) ?? Shelf()
+        profiles = mine.profiles; unsaved = mine.unsaved
+        shelves = all; model = id
+    }
 
     /// Adds themes, skipping exact copies and numbering names that are taken. Returns how many were new.
     mutating func add(_ incoming: [Theme]) -> Int {
@@ -92,7 +114,7 @@ struct Library: Codable, Equatable {
 
     static func load(from url: URL = file) throws -> Library {
         let lib = try JSONDecoder().decode(Library.self, from: Data(contentsOf: url))
-        guard lib.profiles.count == 6 else { throw CocoaError(.fileReadCorruptFile) }
+        guard lib.profiles.count == 6, (lib.shelves ?? [:]).values.allSatisfy({ $0.profiles.count == 6 }) else { throw CocoaError(.fileReadCorruptFile) }
         return lib
     }
 
@@ -105,7 +127,6 @@ struct Library: Codable, Equatable {
 }
 
 extension Effect {
-    static let shown: [Effect] = [.still, .breathing, .colorCycle, .wave, .ripple, .reactive, .starryNight, .rain]
     var title: String {
         switch self {
         case .still: "Static"; case .breathing: "Breathing"; case .colorCycle: "Color cycle"; case .reactive: "Reactive"

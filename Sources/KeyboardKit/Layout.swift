@@ -9,8 +9,11 @@ public struct PhysicalKey: Identifiable, Hashable, Sendable {
     public let x, y, w, h: Double
     /// nil when the key cannot be reassigned.
     public let code: UInt8?
+    /// The tall Enter on European keyboards is this much wider to the left in its upper half, in key widths.
+    public var overhang = 0.0
 }
 
+/// The Scope II 96, measured. Ready-made and imported themes are made on this one and fitted to the others.
 public enum ScopeII96 {
     public static let width = 377.23, height = 131.43, pitch = 19.05
 

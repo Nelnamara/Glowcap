@@ -36,9 +36,9 @@ struct Motion: Codable, Equatable {
         }
     }
 
-    func frame(_ colors: [String: RGB], phase: Double) -> [String: RGB] {
+    func frame(_ colors: [String: RGB], on board: Board = .scopeII96, phase: Double) -> [String: RGB] {
         var out: [String: RGB] = [:]
-        for (i, k) in ScopeII96.keys.enumerated() { out[k.id] = color(k, index: i, base: colors[k.id] ?? .off, phase: phase) }
+        for (i, k) in board.canvas.enumerated() { out[k.id] = color(k, index: i, base: colors[k.id] ?? .off, phase: phase) }
         return out
     }
 }

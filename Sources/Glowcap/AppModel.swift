@@ -10,6 +10,20 @@ final class AppModel {
     enum Status: Equatable { case searching, asleep, ready }
     enum Tool: String, CaseIterable { case paint = "Paint", select = "Select" }
 
+    /// The keyboard in the window: the connected one, or the last one that was.
+    private(set) var type = KeyboardModel.scopeII96
+    private(set) var board = Board.scopeII96
+    /// An ASUS keyboard that isn't on Glowcap's list.
+    private(set) var unknown: UnknownKeyboard?
+    /// The receiver is paired with something that isn't on the list: its numbers.
+    private(set) var unknownPaired: [Int] = []
+    /// Plugged in, but it says nothing back.
+    private(set) var isMute = false
+    var reportOpen = false
+    /// Its USB number on the cable, which is what ASUS's firmware list goes by.
+    private var product = KeyboardModel.scopeII96.cable[0]
+    /// False until the first keyboard ever, so nobody is told they have one they don't.
+    var hasMet: Bool { status != .searching || library.model != nil || library.profiles.contains { $0.lighting != nil } }
     private(set) var status = Status.searching
     private(set) var kind: ConnectionKind?
     private(set) var battery: Int?
@@ -42,7 +56,7 @@ final class AppModel {
     private var timer: Task<Void, Never>?
 
     var profile: Profile { library.profiles[active] }
-    var selectedKeys: [PhysicalKey] { ScopeII96.keys.filter { selection.contains($0.id) } }
+    var selectedKeys: [PhysicalKey] { board.keys.filter { selection.contains($0.id) } }
     var needsSaving: Bool { unsaved.contains(active) }
     /// Unlike other key changes, the keyboard ignores a combo until it is saved.
     var combosWaiting: Bool { needsSaving && profile.jobs.values.contains { if case .combo = $0 { true } else { false } } }
@@ -58,6 +72,7 @@ final class AppModel {
             }
         }
         if library.addStartersOnce() { store() }
+        if let last = KeyboardModel.with(id: library.model) { show(last, iso: nil) }
         keyboard.onChange = { [weak self] kind in Task { @MainActor in self?.connectionChanged(kind) } }
         keyboard.onEvent = { [weak self, filter] event in
             if case .wheel = event { filter.wheelTurned() }
@@ -89,6 +104,7 @@ final class AppModel {
         filterWheel()
         if updating { return }
         lookForWaiting()
+        lookForUnknown()
         if status == .asleep {
             // The receiver answers this one by itself.
             if Date().timeIntervalSince(lastAsked) >= 2 { await refresh() }
@@ -121,8 +137,53 @@ final class AppModel {
         }
     }
 
+    /// Puts a model's own keys and profiles in the window. `iso` is nil when the keyboard didn't say; then the last answer counts.
+    private func show(_ new: KeyboardModel, iso: Bool?) {
+        let key = "iso.\(new.id)", iso = iso ?? UserDefaults.standard.bool(forKey: key)
+        UserDefaults.standard.set(iso, forKey: key)
+        if new.id != type.id {
+            library.use(model: new.id)
+            history = []; dirtyKeys = []; active = 0
+            firmware = ""; battery = nil; sleep = nil; wheel = WheelState()
+            if !new.canPaint { tool = .select }
+            store()
+        }
+        type = new
+        // Editions of one model can have firmware of their own.
+        product = (kind == .cable ? keyboard.product : nil) ?? (new.cable.contains(product) ? product : new.cable[0])
+        if let l = latest, l.product != product { latest = nil; firmwareChecked = nil; firmwareTried = .distantPast }
+        board = iso ? new.board(iso: true).relabeled(Legends.current()) : new.board(iso: false)
+        keyboard.use(new, board: board)
+        selection = selection.filter { board.byID[$0] != nil }
+    }
+
+    private var identified = false
+    private func identify() async {
+        guard let found = try? await run({ try $0.identify() }) else { return }
+        let key = "receiverModel"
+        switch found {
+        case .known(let m, let iso):
+            unknownPaired = []
+            if kind == .receiver { UserDefaults.standard.set(m.id, forKey: key) }
+            show(m, iso: iso)
+        case .unknown(let numbers): unknownPaired = numbers; identified = false; status = .searching; return
+        // Older receiver firmware may not list anything. Then it's most likely the same keyboard as last time.
+        case .silent: unknownPaired = []; show(KeyboardModel.with(id: UserDefaults.standard.string(forKey: key)) ?? .scopeII96, iso: nil)
+        }
+        identified = true
+    }
+
+    private var scanned = Date.distantPast
+    private func lookForUnknown() {
+        guard Date().timeIntervalSince(scanned) >= 3 else { return }
+        scanned = Date()
+        let now = kind == nil ? UnknownKeyboard.find() : nil
+        if now != unknown { unknown = now }
+    }
+
     private func connectionChanged(_ kind: ConnectionKind?) {
         self.kind = kind
+        identified = false; isMute = false; unknownPaired = []
         if kind == nil { status = .searching; battery = nil } else { Task { await refresh(relight: true) } }
     }
 
@@ -130,11 +191,17 @@ final class AppModel {
     func refresh(relight: Bool = false) async {
         guard kind != nil, !updating else { return }
         lastAsked = Date()
-        guard let info = try? await run({ try $0.info() }) else { return }
+        if !identified { await identify() }
+        guard identified else { return }
+        guard let info = try? await run({ try $0.info() }) else { if kind == .cable, status == .searching { isMute = true }; return }
+        isMute = false
         // The receiver tells its own version even when the keyboard is asleep.
         if let r = info.receiver { receiverFirmware = r }
         if info.asleep { status = .asleep; return }
         let woke = status != .ready
+        // While asleep it can't say what shape it has, and another keyboard may have been paired meanwhile.
+        if woke, status == .asleep { await identify() }
+        guard identified else { return }
         status = .ready
         if woke { wokeAt = Date() }
         if woke || relight { _ = try? await run { try $0.checkDrawing() } } else { await keepLights() }
@@ -175,7 +242,7 @@ final class AppModel {
     }
     private var wokeAt = Date()
 
-    private func repaintAll() { dirtyKeys = Set(ScopeII96.keys.map(\.id)); lastFrame = [:]; flushPaint() }
+    private func repaintAll() { dirtyKeys = Set(board.byID.keys); lastFrame = [:]; flushPaint() }
 
     // MARK: Motion
 
@@ -191,7 +258,7 @@ final class AppModel {
     /// Where the motion was at a moment, so changing the speed never makes it jump.
     private var anchor = (at: Date(), phase: 0.0)
 
-    private var shouldPlay: Bool { !updating && profile.motion != nil && profile.lighting == .myColors && status == .ready && !resting && !quitting }
+    private var shouldPlay: Bool { type.canPaint && !updating && profile.motion != nil && profile.lighting == .myColors && status == .ready && !resting && !quitting }
 
     func phase(at date: Date) -> Double { anchor.phase + date.timeIntervalSince(anchor.at) * (profile.motion?.speed ?? 1) }
 
@@ -208,7 +275,7 @@ final class AppModel {
             while shouldPlay, let motion = profile.motion {
                 if Date().timeIntervalSince(asked) > 2 { asked = Date(); await keepLights() }
                 let started = Date(), p = profile
-                let frame = motion.frame(p.colors, phase: phase(at: started))
+                let frame = motion.frame(p.colors, on: board, phase: phase(at: started))
                 let changed = Set(frame.keys.filter { frame[$0] != lastFrame[$0] })
                 if !changed.isEmpty {
                     lastFrame = frame
@@ -256,17 +323,17 @@ final class AppModel {
 
     private func sendEffect() async {
         guard case .effect(let e) = profile.lighting else { return }
-        let p = profile
+        let p = profile, type = type
         do { try await run { kb in
             if try kb.checkDrawing() { try kb.stopDrawing() }
-            try kb.send(e.commands(speed: 30, brightness: p.brightness, color: p.effectColor))
+            try kb.send(type.commands(for: e, brightness: p.brightness, color: p.effectColor))
         } } catch { report(error) }
     }
 
     @discardableResult
     private func sendJobs(_ ids: Set<String>, quietly: Bool = false) async -> Bool {
         let jobs = profile.jobs
-        let commands = ScopeII96.keys.filter { ids.contains($0.id) }.flatMap { Job.commands(for: $0, job: jobs[$0.id]) }
+        let commands = board.keys.filter { ids.contains($0.id) }.flatMap { Job.commands(for: $0, job: jobs[$0.id]) }
         do { try await run { try $0.send(commands) }; return true } catch { if !quietly { report(error) }; return false }
     }
 
@@ -309,7 +376,9 @@ final class AppModel {
         firmwareTried = Date()
         defer { checkingFirmware = false }
         do {
-            let list = try await FirmwareList.fetch()
+            let asked = product
+            let list = try await FirmwareList.fetch(product: asked, omni: type.omni != nil)
+            guard asked == product else { return }
             latest = list; firmwareChecked = Date(); firmwareProblem = nil
             UserDefaults.standard.set(try? JSONEncoder().encode(list), forKey: "firmwareList")
             UserDefaults.standard.set(firmwareChecked, forKey: "firmwareChecked")
@@ -334,8 +403,10 @@ final class AppModel {
         guard let latest else { return false }
         return t == .keyboard ? FirmwareList.isNewer(latest.keyboard, than: firmware) : FirmwareList.isNewer(latest.receiver, than: receiverFirmware)
     }
+    /// Every Omni receiver takes the same file. Of the keyboards, only one model's has been checked.
+    func canInstall(_ t: FirmwareTarget) -> Bool { t == .receiver || type.installsFirmware }
     /// Each device is updated on its own: the receiver from its USB port, the keyboard over its cable.
-    func canStart(_ t: FirmwareTarget) -> Bool { isWaiting(t) || (canUpdate(t) && USBBench.isPluggedIn(t)) }
+    func canStart(_ t: FirmwareTarget) -> Bool { isWaiting(t) || (canInstall(t) && canUpdate(t) && USBBench.isPluggedIn(t)) }
     func updateSeen() { if !updating { update = nil } }
 
     /// Only ever called from the button behind the warning.
@@ -347,7 +418,7 @@ final class AppModel {
             defer { package?.remove() }
             let image: FirmwareImage
             do {
-                let list = try await FirmwareList.fetch()
+                let list = try await FirmwareList.fetch(product: product, omni: true)
                 latest = list
                 let p = try await FirmwarePackage.download(list)
                 package = p
@@ -427,7 +498,7 @@ final class AppModel {
             case .themes: nextTheme(step)
             case .profiles: spin(to: ((spinTarget ?? active) + step + 6) % 6) { [weak self] in self?.select(profile: $0); self?.wheel.held = true }
             case .effects:
-                let all = Effect.shown.map(Profile.Lighting.effect) + (profile.colors.isEmpty ? [] : [.myColors])
+                let all = type.effects.map(Profile.Lighting.effect) + (profile.colors.isEmpty ? [] : [.myColors])
                 let now = spinTarget ?? all.firstIndex(of: profile.lighting ?? .myColors) ?? 0
                 spin(to: (now + step + all.count) % all.count) { [weak self] in self?.choose(all[$0]) }
             }
@@ -447,12 +518,12 @@ final class AppModel {
     private var looseLook: Theme?
     private func nextTheme(_ step: Int) {
         guard !library.themes.isEmpty else { return }
-        if let l = looseLook, library.themes.contains(where: { $0.colors == l.colors && $0.motion == l.motion }) { looseLook = nil }
+        if let l = looseLook, library.themes.contains(where: { let t = $0.fitted(to: board); return t.colors == l.colors && t.motion == l.motion }) { looseLook = nil }
         var looks = (looseLook.map { [$0] } ?? []) + library.themes
         var now = looks.firstIndex(where: isShowing)
         if now == nil, spinTarget == nil {
             if profile.lighting == .myColors, !profile.colors.isEmpty {
-                looseLook = Theme(name: "Unsaved", colors: profile.colors, motion: profile.motion)
+                looseLook = Theme(name: "Unsaved", colors: profile.colors, motion: profile.motion, board: board.id)
                 looks = [looseLook!] + library.themes
                 now = 0
             } else { now = step > 0 ? -1 : looks.count }
@@ -464,7 +535,7 @@ final class AppModel {
     /// True while the wheel switches things but macOS won't let Glowcap stop it scrolling as well.
     private(set) var wheelAlsoScrolls = false
     private func filterWheel() {
-        let want = library.wheelAction != nil && !quitting
+        let want = library.wheelAction != nil && type.hasWheel && !quitting
         // Only in custom mode, so nothing sits between a mouse and the Mac the rest of the time.
         let ok = !want || WheelFilter.allowed
         filter.set(want && ok && wheel.isCustom && status == .ready)
@@ -505,13 +576,30 @@ final class AppModel {
         let c = color ?? brush
         let fresh = useMyColors()
         edit { p in ids.forEach { p.colors[$0] = c } }
-        dirtyKeys.formUnion(fresh ? Set(ScopeII96.keys.map(\.id)) : ids)
+        dirtyKeys.formUnion(fresh ? Set(board.byID.keys) : ids)
         flushPaint()
     }
 
     func use(color: RGB) {
         brush = color
-        if tool == .select { remember(); paint(selection, with: color) }
+        if !type.canPaint { if case .effect = profile.lighting { choose(profile.lighting!) } }
+        else if tool == .select { remember(); paint(selection, with: color) }
+    }
+
+    /// Everything someone needs to add or fix a model. No serial number, and nothing about the person.
+    var report: String {
+        let os = ProcessInfo.processInfo.operatingSystemVersion, app = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
+        func hex(_ n: Int) -> String { String(format: "0B05:%04X", n) }
+        var lines = ["Glowcap \(app), macOS \(os.majorVersion).\(os.minorVersion).\(os.patchVersion)"]
+        if let u = unknown { lines += ["Not on the list: \(u.name) (\(hex(u.product)))"] + u.interfaces }
+        else if !unknownPaired.isEmpty { lines += ["Paired with the receiver, not on the list: " + unknownPaired.map(hex).joined(separator: ", ")] }
+        else {
+            let plugged = keyboard.product
+            lines += ["\(type.name) (\(plugged.map(hex) ?? "not connected")), \(kind == .cable ? "cable" : "receiver"), \(board.isISO ? "European" : "American") shape",
+                      "Firmware: \(firmware.isEmpty ? "not known" : firmware)" + (isMute ? ", doesn't answer" : "")]
+            if let plugged { lines += UnknownKeyboard.interfaces(of: plugged) }
+        }
+        return lines.joined(separator: "\n")
     }
 
     func apply(group: Set<String>) {
@@ -671,12 +759,14 @@ final class AppModel {
     func saveTheme(named name: String) {
         let t = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
-        library.themes.append(Theme(name: t, colors: profile.colors, motion: profile.motion))
+        library.themes.append(Theme(name: t, colors: profile.colors, motion: profile.motion, board: board.id == Board.scopeII96.id ? nil : board.id))
         store()
     }
 
     func apply(theme: Theme) {
+        guard type.canPaint else { return }
         remember()
+        let theme = theme.fitted(to: board)
         edit { $0.colors = theme.colors; $0.motion = theme.motion; $0.lighting = .myColors }
         repaintAll()
         startMotion()
@@ -693,7 +783,11 @@ final class AppModel {
     }
 
     /// True when the keyboard is showing exactly this theme.
-    func isShowing(_ theme: Theme) -> Bool { profile.lighting == .myColors && profile.colors == theme.colors && profile.motion == theme.motion }
+    func isShowing(_ theme: Theme) -> Bool {
+        guard profile.lighting == .myColors else { return false }
+        let t = theme.fitted(to: board)
+        return profile.colors == t.colors && profile.motion == t.motion
+    }
 
     func export(themes: [Theme], named name: String) {
         let panel = NSSavePanel()
@@ -745,6 +839,9 @@ final class AppModel {
         do {
             let old = profile.jobs
             library = try Library.load(from: url)
+            library.shelves = library.shelves?.mapValues { var s = $0; s.unsaved = Set(0..<6); return s }
+            // The backup may have been made with another keyboard in the window.
+            library.use(model: type.id)
             _ = library.addStartersOnce()
             history = []
             unsaved = Set(0..<6)

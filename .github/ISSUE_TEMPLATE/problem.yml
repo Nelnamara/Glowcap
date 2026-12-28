@@ -1,6 +1,13 @@
-name: Report a problem
-description: Something in Glowcap doesn't work as it should
+name: Report a problem or a keyboard
+description: Something doesn't work, a keyboard is missing, or you tried a model that's marked "not yet"
 body:
+  - type: input
+    id: model
+    attributes:
+      label: Which keyboard?
+      placeholder: "ROG Azoth, TUF Gaming K7…"
+    validations:
+      required: true
   - type: textarea
     id: what
     attributes:
@@ -8,6 +15,12 @@ body:
       description: What did you do, what did you expect, and what happened instead? A photo of the keys helps with lighting problems.
     validations:
       required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Glowcap's report
+      description: If there is an orange button beside the keyboard's name, click it, choose Copy report, and paste it here.
+      render: text
   - type: dropdown
     id: connection
     attributes:

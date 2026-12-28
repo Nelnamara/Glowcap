@@ -82,7 +82,7 @@ private struct StatusMenu: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Strix Scope II 96").fontWeight(.bold)
+                Text(model.hasMet ? model.type.name : "Glowcap").fontWeight(.bold)
                 Spacer()
                 Text(model.status == .ready ? model.battery.map { "\($0)%" } ?? "" : model.status == .asleep ? "Asleep" : "Not connected").foregroundStyle(.secondary)
             }
@@ -90,12 +90,12 @@ private struct StatusMenu: View {
                 ForEach(0..<6, id: \.self) { Text(model.library.profiles[$0].name).tag($0) }
             }
             .disabled(model.status != .ready || model.updating)
-            Picker("Theme", selection: Binding(get: { showing }, set: { id in if let t = model.library.themes.first(where: { $0.id == id }) { model.apply(theme: t) } })) {
+            if model.type.canPaint { Picker("Theme", selection: Binding(get: { showing }, set: { id in if let t = model.library.themes.first(where: { $0.id == id }) { model.apply(theme: t) } })) {
                 // Only there while the keys show something that isn't a saved theme.
                 if showing == nil { Text(model.library.themes.isEmpty ? "None saved yet" : "Choose a theme").tag(UUID?.none) }
                 ForEach(model.library.themes) { Text($0.name).tag(Optional($0.id)) }
             }
-            .disabled(model.status != .ready || model.updating || model.library.themes.isEmpty)
+            .disabled(model.status != .ready || model.updating || model.library.themes.isEmpty) }
             BrightnessSlider().disabled(model.status != .ready || model.updating)
             Divider()
             Toggle("Open at login", isOn: Binding(get: { atLogin }, set: { on in

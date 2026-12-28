@@ -22,7 +22,7 @@ final class FirmwareTests: XCTestCase {
     /// Downloads ASUS's current package the way the app does. Run with DOWNLOAD=1.
     func testDownloadsFromAsus() async throws {
         guard ProcessInfo.processInfo.environment["DOWNLOAD"] != nil else { throw XCTSkip("needs the internet") }
-        let list = try await FirmwareList.fetch(), p = try await FirmwarePackage.download(list)
+        let list = try await FirmwareList.fetch(product: FirmwareList.packaged, omni: true), p = try await FirmwarePackage.download(list)
         defer { p.remove() }
         XCTAssertEqual(try p.image(for: .keyboard, version: list.keyboard).version, list.keyboard)
         XCTAssertEqual(try p.image(for: .receiver, version: list.receiver).version, list.receiver)
