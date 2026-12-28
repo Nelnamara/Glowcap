@@ -1,0 +1,35 @@
+name: Report a problem
+description: Something in Glowcap doesn't work as it should
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead? A photo of the keys helps with lighting problems.
+    validations:
+      required: true
+  - type: dropdown
+    id: connection
+    attributes:
+      label: How is the keyboard connected?
+      options: ["2.4 GHz receiver", "USB cable"]
+    validations:
+      required: true
+  - type: input
+    id: firmware
+    attributes:
+      label: Keyboard and receiver firmware
+      description: In the menu bar, choose Glowcap, then Keyboard Firmware…
+      placeholder: "Keyboard 8.00.05, receiver 7.00.08"
+  - type: input
+    id: mac
+    attributes:
+      label: Mac and macOS version
+      placeholder: "M3 MacBook Air, macOS 27.3"
+    validations:
+      required: true
+  - type: input
+    id: layout
+    attributes:
+      label: Keyboard layout
+      placeholder: "US, UK, German…"

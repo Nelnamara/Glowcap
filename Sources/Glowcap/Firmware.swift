@@ -173,7 +173,7 @@ struct FirmwareSheet: View {
             Button("Update the \(t.name)") { model.install(t) }
             Button("Cancel", role: .cancel) {}
         } message: { t in
-            Text((t == .receiver ? "The keyboard, and anything else that uses this receiver, stops working until it's done and may need pairing again. Use a mouse or trackpad that doesn't need the receiver. If something goes wrong, the keyboard still works over its cable." : "The keyboard won't type until it's done, so keep a mouse or trackpad at hand.")
+            Text((t == .receiver ? "The keyboard, and anything else that uses this receiver, stops working until it's done and may need pairing again. Use a mouse or trackpad that doesn't need the receiver. If something goes wrong, the keyboard still works over its cable." : "The keyboard won't type until it's done, so keep a mouse or trackpad at hand. Glowcap has only ever done this in tests, never on a real keyboard. If you don't want to be the first, use ASUS's Windows tool.")
                  + " If it's connected through a USB switch, leave the switch on this Mac until Glowcap says it's done. Glowcap downloads the file from ASUS and checks it first. There is no way back to the old version. Glowcap is not made by ASUS, and a failed update could leave the \(t.name) unusable.")
         }
     }

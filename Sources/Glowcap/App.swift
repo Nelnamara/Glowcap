@@ -24,6 +24,10 @@ struct GlowcapApp: App {
                 Button("Export Backup…") { model.exportBackup() }
                 Button("Import Backup…") { model.importBackup() }
             }
+            CommandGroup(replacing: .help) {
+                Link("Glowcap on GitHub", destination: URL(string: "https://github.com/Nelnamara/Glowcap")!)
+                Link("Report a Problem…", destination: URL(string: "https://github.com/Nelnamara/Glowcap/issues/new/choose")!)
+            }
         }
         MenuBarExtra {
             StatusMenu().environment(model).preferredColorScheme(.dark)
