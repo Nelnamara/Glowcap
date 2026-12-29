@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-28 — First Light
+
 The first test version, for ASUS ROG and TUF Gaming keyboards. Used for real on the Strix Scope II 96 Wireless only; the others wait for someone to try them.
 
 - Recognizes 31 models and shows each one's own keys, in American or European shape, with only the controls it has.
