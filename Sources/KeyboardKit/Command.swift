@@ -64,6 +64,14 @@ public enum Command: Equatable, Sendable {
     /// One more would not fit the receiver's report.
     static let maxPaint = 14
 
+    /// The keyboard repeats the first two bytes of what it was sent. Only to a paint message it may say 82 instead of 81.
+    func isAnswered(by reply: [UInt8]) -> Bool {
+        let sent = bytes
+        guard reply.count > 1, reply[0] == sent[0] else { return false }
+        if case .paint = self { return reply[1] == 0x81 || reply[1] == 0x82 }
+        return reply[1] == sent[1]
+    }
+
     /// Message bytes, without the report ID.
     public var bytes: [UInt8] {
         switch self {

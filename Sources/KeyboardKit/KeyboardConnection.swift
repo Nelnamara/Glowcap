@@ -174,8 +174,7 @@ public final class KeyboardConnection: @unchecked Sendable {
     }
 
     private func exchangeOnce(_ command: Command, timeout: TimeInterval, on chosen: Port? = nil) throws -> [UInt8] {
-        let body = command.bytes
-        return try exchangeOnce(body, timeout: timeout, on: chosen) { $0[0] == body[0] && $0[1] == body[1] }
+        try exchangeOnce(command.bytes, timeout: timeout, on: chosen, isAnswer: command.isAnswered)
     }
 
     private func exchangeOnce(_ body: [UInt8], reportID: UInt8? = nil, timeout: TimeInterval, on chosen: Port?, isAnswer: ([UInt8]) -> Bool) throws -> [UInt8] {

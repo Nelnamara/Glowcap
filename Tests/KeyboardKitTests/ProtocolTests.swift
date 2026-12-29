@@ -60,4 +60,14 @@ final class ProtocolTests: XCTestCase {
         XCTAssertNil(e(0x72, 0, 0, 0))
         XCTAssertNil(e(0x71, 1, 2, 3), "which keys are down must never get through")
     }
+
+    /// The Scope II 96 answers this way over the cable.
+    func testPaintAnswers() {
+        let paint = Command.paint([.init(id: 0, color: RGB(255, 90, 0))])
+        XCTAssertTrue(paint.isAnswered(by: [0xC0, 0x82, 14, 0]))
+        XCTAssertTrue(paint.isAnswered(by: [0xC0, 0x81, 14, 0]))
+        XCTAssertFalse(paint.isAnswered(by: [0x12, 0x82, 0, 0]))
+        XCTAssertTrue(Command.readInfo.isAnswered(by: Command.readInfo.bytes))
+        XCTAssertFalse(Command.selectProfile(0).isAnswered(by: [0x51, 0x01, 0, 0]))
+    }
 }
