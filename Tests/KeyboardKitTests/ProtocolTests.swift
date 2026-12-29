@@ -70,4 +70,16 @@ final class ProtocolTests: XCTestCase {
         XCTAssertTrue(Command.readInfo.isAnswered(by: Command.readInfo.bytes))
         XCTAssertFalse(Command.selectProfile(0).isAnswered(by: [0x51, 0x01, 0, 0]))
     }
+
+    func testWhetherItIsStillPainted() {
+        // Captured over the cable while painted: it still names Wave.
+        let quiet = KeyboardInfo(reply: [0x12, 0, 0, 0, 5, 0, 8, 0, 6, 4, 6, 0xFF, 0, 0, 0, 0], over: .cable)!
+        XCTAssertTrue(KeyboardConnection.isPainted(quiet, tells: false, was: true))
+        XCTAssertFalse(KeyboardConnection.isPainted(quiet, tells: false, was: false))
+        XCTAssertFalse(KeyboardConnection.isPainted(quiet, tells: true, was: true), "one that tells has taken its lights back")
+        let telling = KeyboardInfo(reply: [0x12, 0, 0, 0, 5, 0, 8, 0, 6, 0xF1, 6, 0xFF, 0, 0, 0, 0], over: .cable)!
+        XCTAssertTrue(KeyboardConnection.isPainted(telling, tells: true, was: false))
+        let asleep = KeyboardInfo(reply: [UInt8](repeating: 0, count: 16), over: .receiver)!
+        XCTAssertFalse(KeyboardConnection.isPainted(asleep, tells: false, was: true))
+    }
 }

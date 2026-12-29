@@ -67,6 +67,10 @@ public final class KeyboardConnection: @unchecked Sendable {
     private var lampPorts: [Port] = []
     private var eventPorts: [IOHIDDevice] = []
     private var drawing = false
+    /// The built-in effect the keyboard last said it had, to go back to after painting.
+    private var ownEffect: Effect?
+    /// Set once the keyboard has said that a computer is painting it. Not every model does.
+    private var tellsPainting = false
     private var lastFrame = Date.distantPast
     private var model = KeyboardModel.scopeII96
     private var board = Board.scopeII96
@@ -270,7 +274,7 @@ public final class KeyboardConnection: @unchecked Sendable {
     private static let europe: Set<UInt8> = [3, 4, 5, 7, 8, 11, 12, 15, 18, 19, 20, 23, 25]
     static func isISO(_ r: [UInt8]) -> Bool? { r.count > 5 && r[5] != 0 ? europe.contains(r[5]) : nil }
 
-    public func use(_ model: KeyboardModel, board: Board) { lock.withLock { if model.id != self.model.id || board.id != self.board.id { drawing = false }
+    public func use(_ model: KeyboardModel, board: Board) { lock.withLock { if model.id != self.model.id || board.id != self.board.id { drawing = false; ownEffect = nil; tellsPainting = false }
         self.model = model; self.board = board
         lampMap = lamps.flatMap { $0.model == model.id ? Lamps.assign($0.list, to: board) : nil }
     } }
@@ -288,7 +292,9 @@ public final class KeyboardConnection: @unchecked Sendable {
 
     public func info() throws -> KeyboardInfo? {
         let r = try exchange(.readInfo), match = lock.withLock { current?.match }
-        return KeyboardInfo(reply: r, over: match?.kind ?? .receiver, omni: match?.model == nil, style: now.model.version)
+        let info = KeyboardInfo(reply: r, over: match?.kind ?? .receiver, omni: match?.model == nil, style: now.model.version)
+        if let info, !info.asleep, let e = Effect(rawValue: info.effect) { lock.withLock { ownEffect = e } }
+        return info
     }
     /// The Omni receiver answers this by itself, also while the keyboard is on the cable.
     public func receiverVersion() throws -> String? {
@@ -307,18 +313,33 @@ public final class KeyboardConnection: @unchecked Sendable {
         guard r == kIOReturnSuccess else { throw KeyboardError.system(r) }
     }
 
+    /// Whether painting goes through the lamp array. Handing that back brings the keyboard's saved lighting back too.
+    public var usesLamps: Bool { lampIDs != nil }
+
     /// True while a computer is drawing the lights. Asks the keyboard, so it also notices a sleep or a crash.
     public func checkDrawing() throws -> Bool {
         let model = now.model, on: Bool
         if lampIDs != nil {
             let reply = try exchange(.readOwnLighting)
             on = reply.count > 4 && reply[4] == 0
-        } else { on = try model.canPaint && info()?.effect == Self.computerDraws }
+        } else {
+            guard model.canPaint, let info = try info() else { return false }
+            let (was, tells) = lock.withLock { () -> (Bool, Bool) in
+                if info.effect == Self.computerDraws { tellsPainting = true }
+                return (drawing, tellsPainting)
+            }
+            on = Self.isPainted(info, tells: tells, was: was)
+        }
         lock.withLock { drawing = on }
         return on
     }
 
-    /// What a keyboard says its effect is while a computer paints it.
+    /// A Scope II 96 on the cable goes on naming its own effect while it is painted, so then only what was sent counts.
+    static func isPainted(_ info: KeyboardInfo, tells: Bool, was: Bool) -> Bool {
+        !info.asleep && (tells ? info.effect == computerDraws : was)
+    }
+
+    /// What some keyboards say their effect is while a computer paints them.
     private static let computerDraws: UInt8 = 0xF1
 
     /// True when the keyboard took its lights back without being asked, so what was sent isn't showing.
@@ -365,17 +386,22 @@ public final class KeyboardConnection: @unchecked Sendable {
         lock.withLock { drawing = true }
     }
 
-    /// Hands the lights back, so the keyboard runs its own effect again.
-    public func stopDrawing() throws {
+    /// Hands the lights back, so the keyboard runs its own effect again, or the one in `commands`.
+    /// Brightness and color are for keyboards that have to be given their effect again.
+    public func stopDrawing(showing commands: [Command]? = nil, brightness: Int = 100, color: RGB = RGB(255, 138, 31)) throws {
         // Forget it first: if a message below fails, the next frame has to take the lights again.
         lock.withLock { drawing = false }
         let model = now.model
         guard lampIDs != nil else {
-            // Choosing the profile it is already on makes it load its own lighting again.
-            if model.canPaint { try exchange(.selectProfile(UInt8(info()?.profile ?? 0))) }
-            return
+            guard model.canPaint else { return }
+            // Only an effect ends the painting. Choosing a profile, even another one, leaves the painted colors on.
+            if let commands { return try send(commands) }
+            _ = try? info()
+            let effect = lock.withLock { ownEffect } ?? .wave
+            return try send(model.commands(for: effect, brightness: brightness, color: color))
         }
         try writeLamps([6, 1])
         try exchange(.allowComputerLighting(false))
+        if let commands { try send(commands) }
     }
 }

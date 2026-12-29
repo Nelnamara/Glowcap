@@ -221,7 +221,9 @@ final class AppModel {
         switch profile.lighting {
         case .myColors: repaintAll()
         case .effect where unsaved.contains(active): await sendEffect()
-        case .effect: if (try? await run({ try $0.checkDrawing() })) == true { _ = try? await run { try $0.stopDrawing() } }
+        case .effect(let e):
+            let p = profile, commands = type.commands(for: e, brightness: p.brightness, color: p.effectColor)
+            _ = try? await run { if try $0.checkDrawing() { try $0.stopDrawing(showing: $0.usesLamps ? nil : commands) } }
         default: break
         }
     }
@@ -325,8 +327,8 @@ final class AppModel {
         guard case .effect(let e) = profile.lighting else { return }
         let p = profile, type = type
         do { try await run { kb in
-            if try kb.checkDrawing() { try kb.stopDrawing() }
-            try kb.send(type.commands(for: e, brightness: p.brightness, color: p.effectColor))
+            let commands = type.commands(for: e, brightness: p.brightness, color: p.effectColor)
+            if try kb.checkDrawing() { try kb.stopDrawing(showing: commands) } else { try kb.send(commands) }
         } } catch { report(error) }
     }
 
@@ -704,7 +706,8 @@ final class AppModel {
         quitting = true
         store()
         guard status == .ready, profile.lighting == .myColors else { return }
-        try? queue.sync { try keyboard.stopDrawing() }
+        let p = profile
+        try? queue.sync { try keyboard.stopDrawing(brightness: p.brightness, color: p.effectColor) }
     }
 
     private func store() {
